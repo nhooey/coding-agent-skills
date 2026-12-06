@@ -1,0 +1,65 @@
+---
+name: coding-agent-workflows
+description: Load for subagents, headless/cmux/tmux, tool/scratchpad hygiene, existing tools, questions, feedback, build limits, VPN blocks, skills/plugins.
+---
+
+# Coding-agent workflows
+
+_Router for core coding-agent habits: delegation, multi-checkout sessions, tool-call and scratchpad hygiene, structured questions, feedback routing, skill authoring, build limits, VPN blocks, and plugin packaging._
+
+## Route by task
+
+Load only the reference file for the task at hand, plus your harness guide when a procedure depends on the runtime.
+
+| Topic                            | Reference                                                                                  | Load when                                                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| Subagent delegation              | [`references/subagent-delegation.md`](references/subagent-delegation.md)                   | Delegating tasks to subagents or forks, coordinating multi-agent runs, or writing briefs        |
+| Headless sessions in checkouts   | [`references/headless-in-checkout.md`](references/headless-in-checkout.md)                 | Running unattended prompts in another repository's context or fanning out across many checkouts |
+| Interactive multiplexer sessions | [`references/multiplexer-sessions.md`](references/multiplexer-sessions.md)                 | Launching, naming, or coordinating live sessions in `cmux` or `tmux` with `agentelegraph`       |
+| Scratchpad and tool-call hygiene | [`references/scratchpad-and-tool-calls.md`](references/scratchpad-and-tool-calls.md)       | Editing files, writing scratchpad data, or shaping readable prefix-matchable shell calls        |
+| Existing libraries and tools     | [`references/existing-libraries-and-tools.md`](references/existing-libraries-and-tools.md) | Before writing custom parsers, runners, checkers, or converters                                 |
+| Structured questions             | [`references/questions.md`](references/questions.md)                                       | Asking the user for a decision, clarification, or confirmation                                  |
+| Feedback routing                 | [`references/feedback-routing.md`](references/feedback-routing.md)                         | Routing user corrections, standing rules, or tool gotchas to the owning layer instead of memory |
+| Skill references and layout      | [`references/skill-references.md`](references/skill-references.md)                         | Naming skills, adding preferences sections, or structuring skill scripts and tests              |
+| Session build limits             | [`references/session-build-limits.md`](references/session-build-limits.md)                 | Capping per-session parallel build and test workers across concurrent sessions                  |
+| VPN and blocked domains          | [`references/vpn-blocked-domains.md`](references/vpn-blocked-domains.md)                   | A domain refuses a connection, returns 403/451, or shows a bot or geo-block page                |
+| Plugin authoring                 | [`references/plugin-authoring.md`](references/plugin-authoring.md)                         | Packaging, testing, or shipping a plugin in an `nhooey` repository                              |
+
+## Harness guides
+
+Load only the guide for the active harness when a task uses runtime-specific flags, hooks, or tools.
+
+| Harness         | Guide                                              | Covers                                                                            |
+| --------------- | -------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Claude Code     | [`harness/claude-code.md`](harness/claude-code.md) | `AskUserQuestion`, `!cat` preferences, `claude --print`, `run_headless.py`, hooks |
+| Antigravity CLI | [`harness/antigravity.md`](harness/antigravity.md) | `agy --print`, race-free `agy --resume`, `ask_question`, sandbox rules            |
+| Codex CLI       | [`harness/codex.md`](harness/codex.md)             | `codex exec`, interactive `codex` naming, `agentelegraph` waiting                 |
+| OpenCode        | [`harness/opencode.md`](harness/opencode.md)       | `opencode run`, interactive `opencode` naming, `agentelegraph` waiting            |
+
+## Worked examples
+
+For step-by-step examples and checklists (tool-call rewrites, fork vs new-agent token math, multi-select layouts, feedback proposal templates), load [`tiers/standard.md`](tiers/standard.md).
+
+## Core invariants
+
+- **Blocked-command opening:** every subagent brief and fork prompt opens verbatim with the blocked-command sentences in [`references/subagent-delegation.md`](references/subagent-delegation.md#every-brief).
+- **Edits through file tools:** change files with the runtime's edit/write tools, never a generated script or shell rewrite, and never `source` a generated file.
+- **Worktree isolation:** parallel implementers and headless runs work in dedicated git worktrees and verify `pwd` and `git branch --show-current` before editing.
+- **Running ETA format:** tasks over a minute report `⛳ skills/coding-agent-usage-line-report-eta: ETA <duration>` (for example `4m`) for `agentree-statusline`.
+
+## Preferences
+
+Read user preferences at `~/.agents/skills/coding-agent-workflows.preferences.md` (and topic-specific legacy files when present), overridden by `<project>/.agents/skills/coding-agent-workflows.preferences.md`.
+Claude Code's automatic `!cat` preload lives in [`harness/claude-code.md`](harness/claude-code.md#your-preferences).
+
+## Related skills
+
+When one of these applies and it's in your skill listing, load it without asking.
+If it isn't in your listing, tell the user which skill is missing and ask whether to install it from the same collection this skill came from; don't apply it from memory.
+
+- `agentelegraph`: register, discover, send, and receive durable peer messages across live interactive coding-agent sessions.
+- `coding-agent-browser-workflows`: browser selection, outbound browser drafting, and Chrome review queues.
+- `coding-agent-kanban-turn-responses`: kanban turn-response formatting and `open`, `reassess`, and `Expand` commands.
+- `coding-agent-usage-line-report-eta`: running ETA reports for tasks longer than a minute.
+- `shell-hygiene`: turn repeated commands into documented project tools and delete finished worktrees and files by explicit path, never by glob.
+- `software-design-declarative-plan-graph`: write and check proposed plan nodes for non-skill lessons.

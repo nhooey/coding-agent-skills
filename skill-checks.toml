@@ -2,4 +2,4 @@
 tests-name-skills = true
 
 [description]
-trigger-first = ["coding-agent-driving-interactive-multiplexer-sessions", "coding-agent-headless-in-checkout", "coding-agent-kanban-turn-responses", "coding-agent-scratchpad-scripts", "coding-agent-skill-references"]
+trigger-first = ["coding-agent-browser-workflows", "coding-agent-kanban-turn-responses", "coding-agent-workflows"]

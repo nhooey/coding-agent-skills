@@ -1,6 +1,6 @@
 # coding-agent-headless-runs
 
-A Claude Code mod that shows the headless sessions the [`coding-agent-headless-in-checkout` skill](../../skills/coding-agent-headless-in-checkout/SKILL.md) runs, in a pane beside the chat. Each run's `run_headless.py` keeps a live status file, and the pane reads them every few seconds, so you can watch a wave across many repositories without reading its logs.
+A Claude Code mod that shows the headless sessions [`coding-agent-workflows`](../../skills/coding-agent-workflows/references/headless-in-checkout.md) runs, in a pane beside the chat. Each run's `run_headless.py` keeps a live status file, and the pane reads them every few seconds, so you can watch a wave across many repositories without reading its logs.
 
 ## Install
 
@@ -45,7 +45,7 @@ tidy · ✅ 1
 
 ## Where the runs come from
 
-The mod reads `<state>/coding-agent-headless/*/*.status.json`, where `<state>` is `$XDG_STATE_HOME`, or `~/.local/state` when that is unset: the runner's default log folder. A run given its own `--log-dir` elsewhere doesn't show. Files last written more than 6 hours ago are skipped. The skill's [The live status file](../../skills/coding-agent-headless-in-checkout/SKILL.md#the-live-status-file) section lists the fields.
+The mod reads `<state>/coding-agent-headless/*/*.status.json`, where `<state>` is `$XDG_STATE_HOME`, or `~/.local/state` when that is unset: the runner's default log folder. A run given its own `--log-dir` elsewhere doesn't show. Files last written more than 6 hours ago are skipped. The skill's [Claude Code harness guide](../../skills/coding-agent-workflows/harness/claude-code.md#bundled-runner-scriptsrun_headlesspy) documents the runner's live status file.
 
 ## Developing
 
