@@ -66,11 +66,11 @@
         # scripts/ are installed. Lower-case names only, so a skill's
         # README.md stays in the repo for people instead of being installed.
         extraFiles = [ "[a-z]*.md" ];
-        # Ship on-demand guide directories such as harnesses/ and multiplexers/
-        # alongside SKILL.md; missing directories on other skills are ignored.
+        # Ship on-demand harness and tier guides alongside SKILL.md;
+        # missing directories on other skills are ignored.
         extraDirs = [
-          "harnesses"
-          "multiplexers"
+          "harness"
+          "tiers"
         ];
         # Name the aggregate by owner+topic (agent-skills-nhooey-coding-agent-all)
         # rather than the owner-wide `agent-skills-nhooey-all`. The owner-wide
@@ -241,13 +241,13 @@
               inherit pkgs scriptInputs;
               src = ./plugin;
               hookScripts = [
-                ./skills/coding-agent-session-build-limits/scripts/session-build-limits.sh
-                ./skills/coding-agent-scratchpad-scripts/scripts/scratchpad-guard.sh
-                ./skills/coding-agent-scratchpad-scripts/scripts/scratchpad_guard.py
-                ./skills/coding-agent-route-feedback-to-skills-over-memory/scripts/memory-write-reminder.sh
-                ./skills/coding-agent-route-feedback-to-skills-over-memory/scripts/memory_write_reminder.py
-                ./skills/coding-agent-browser-selection/scripts/browser-check-hook.sh
-                ./skills/coding-agent-browser-selection/scripts/browser_check_hook.py
+                ./skills/coding-agent-workflows/scripts/session-build-limits.sh
+                ./skills/coding-agent-workflows/scripts/scratchpad-guard.sh
+                ./skills/coding-agent-workflows/scripts/scratchpad_guard.py
+                ./skills/coding-agent-workflows/scripts/memory-write-reminder.sh
+                ./skills/coding-agent-workflows/scripts/memory_write_reminder.py
+                ./skills/coding-agent-browser-workflows/scripts/browser-check-hook.sh
+                ./skills/coding-agent-browser-workflows/scripts/browser_check_hook.py
                 ./skills/coding-agent-kanban-turn-responses/scripts/reply-lint-hook.sh
                 ./skills/coding-agent-kanban-turn-responses/scripts/reply_lint_hook.py
                 ./skills/coding-agent-kanban-turn-responses/scripts/lint_reply.py
@@ -280,12 +280,12 @@
                 lib.fileset.toSource {
                   root = ./.;
                   fileset = lib.fileset.unions [
-                    ./skills/coding-agent-review-queue-in-browser/SKILL.md
-                    ./skills/coding-agent-review-queue-in-browser/scripts
-                    ./tests/coding-agent-review-queue-in-browser
+                    ./skills/coding-agent-browser-workflows/SKILL.md
+                    ./skills/coding-agent-browser-workflows/scripts
+                    ./tests/coding-agent-browser-workflows
                   ];
                 }
-              }/tests/coding-agent-review-queue-in-browser && bb test && touch $out";
+              }/tests/coding-agent-browser-workflows && bb test && touch $out";
 
           # `nix fmt` runs nixfmt over `.nix` and prettier over `.md` / `.yaml`;
           # the module also surfaces a `checks.${system}.treefmt` so `nix flake
@@ -313,7 +313,7 @@
             settings.formatter.prettier.excludes = [
               "skills/coding-agent-kanban-turn-responses/examples.md"
               "skills/coding-agent-kanban-turn-responses/README.md"
-              "tests/coding-agent-headless-in-checkout/fixtures/night/eps.outcome.json"
+              "tests/coding-agent-workflows/fixtures/night/eps.outcome.json"
             ];
           };
 
