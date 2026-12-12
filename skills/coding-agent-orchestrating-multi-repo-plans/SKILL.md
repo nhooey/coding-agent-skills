@@ -59,7 +59,7 @@ Before dispatching a wave, verify every repository the wave touches:
 
 Run `plans ready` (`software-design-declarative-plan-graph`) to compute unblocked leaves and group them by target repository (`touches:`) so each repository gets one coherent unit of work per branch/worktree.
 Machine-wide build concurrency is governed dynamically by `resource-gate` and `coding-agent-wave-supervisor` rather than a manual build cap; keep per-worker verification fast when batching a wave (see two-tier testing rules in `coding-agent-workflows`).
-For new `nix-darwin` and Home Manager options, target pull requests to `nhooey/mynixos-private` rather than legacy `mynixos.com`, reserving `mynixos-legacy` strictly for existing `mynixos.com`-managed modules.
+For new `nix-darwin` and Home Manager options, target pull requests to your dedicated Nix configuration repository rather than legacy `mynixos.com`, reserving `mynixos-legacy` strictly for existing `mynixos.com`-managed modules.
 
 ### Step 2 — Peer discovery and dedicated workers
 
@@ -129,5 +129,5 @@ If it isn't in your listing, tell the user which skill is missing and ask whethe
 - `coding-agent-wave-supervisor`: dynamic concurrency caps and load shedding across active waves via `resource-gate`.
 - `coding-agent-workflows`: interactive multiplexer session management (`cmux`/`tmux`), headless checkout runs, and subagent delegation.
 - `github-pull-requests`: pull request status, watching merge events (`git-marshal watch`), and public-text privacy.
-- `mynixos-legacy`: maintaining existing `mynixos.com`-managed modules when not migrating to `nhooey/mynixos-private`.
+- `mynixos-legacy`: maintaining existing `mynixos.com`-managed modules when not migrating to a dedicated Nix configuration repository.
 - `software-design-declarative-plan-graph`: authoring, validating, querying (`plans ready`), and closing declarative Markdown plan graphs.

@@ -846,10 +846,10 @@ class SettledWaitingTest(unittest.TestCase):
 
     def test_a_message_from_the_session_the_item_names_settles_it(self) -> None:
         message = (
-            '<cross-session-message from="uds:/tmp/x.sock" from-name="github-config" from-mode="prompting">\n'
+            '<cross-session-message from="uds:/tmp/x.sock" from-name="repo-alpha" from-mode="prompting">\n'
             "Done.\n</cross-session-message>"
         )
-        records = (prompt(FIRST, "go"), reply(waiting("github-config: the two fixes")), prompt(SECOND, message, 1, origin="peer"), reply("Prose.", 1))
+        records = (prompt(FIRST, "go"), reply(waiting("repo-alpha: the two fixes")), prompt(SECOND, message, 1, origin="peer"), reply("Prose.", 1))
         self.assertEqual(render_with(*records), "")
 
     def test_a_report_naming_something_else_settles_nothing(self) -> None:
@@ -857,7 +857,7 @@ class SettledWaitingTest(unittest.TestCase):
             '<cross-session-message from="uds:/tmp/x.sock" from-name="MyNixOS" from-mode="prompting">\n'
             "FYI.\n</cross-session-message>"
         )
-        records = (prompt(FIRST, "go"), reply(waiting("github-config: the two fixes")), prompt(SECOND, message, 1, origin="peer"), reply("Prose.", 1))
+        records = (prompt(FIRST, "go"), reply(waiting("repo-alpha: the two fixes")), prompt(SECOND, message, 1, origin="peer"), reply("Prose.", 1))
         self.assertEqual(render_with(*records, counts=True), "📌 Outstanding: ⏳ 1")
 
     def test_a_report_sent_while_a_turn_ran_settles_its_item(self) -> None:
