@@ -1,6 +1,19 @@
 # Skill references, preferences, and layout
 
-_Name other skills by bare name, list them in a closing Related skills section, keep personal choices in preferences files outside the skill folder, and keep scripts and tests separated._
+_Search before authoring a new skill, keep skills DRY through cross-references, name other skills by bare name in Related skills, keep personal choices in preferences files, and keep scripts and tests separated._
+
+## Search before authoring a skill
+
+Before creating a new skill, search in order:
+
+1. **Installed skills and your own skill collections:** search locally first, and prefer extending an existing skill (for example, adding a `references/<topic>.md` file) over creating an overlapping skill.
+2. **Public skill registries and repositories:** search the Internet (such as `skills.sh` or `npx skills find`, upstream vendor skill repositories, and GitHub `SKILL.md` collections) for existing skills or proven patterns, then decide **Take** (install), **Borrow** (adapt patterns), or **Build** (author new).
+
+## Keep skills DRY
+
+- **Cross-reference instead of duplicating:** reference existing skills by bare name (and local `references/` files by relative link) rather than copying rules, templates, or workflows.
+- **Delegate volatile CLI surfaces:** point readers to `<tool> --help` instead of copying CLI flags and option lists into `SKILL.md`.
+- **Name lower-layer enforcement:** name hooks, checks, and commands rather than restating their logic (matching [`feedback-routing.md`](feedback-routing.md)).
 
 ## Bare-name references and Related skills
 
