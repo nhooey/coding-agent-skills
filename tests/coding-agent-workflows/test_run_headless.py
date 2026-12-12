@@ -243,8 +243,8 @@ def make_repo(path: Path) -> Path:
 
 class Pieces(unittest.TestCase):
     def test_project_key_matches_claude_codes_folder_names(self):
-        self.assertEqual(run_headless.project_key(Path("/Users/me/git/github-config")),
-                         "-Users-me-git-github-config")
+        self.assertEqual(run_headless.project_key(Path("/Users/me/git/my-repo")),
+                         "-Users-me-git-my-repo")
         self.assertEqual(run_headless.project_key(Path("/a/Shane - Investing/x.y_z")),
                          "-a-Shane---Investing-x-y-z")
 
