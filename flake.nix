@@ -116,6 +116,7 @@
               ./Cargo.toml
               ./Cargo.lock
               ./crates
+              ./plugin/hooks/hooks.json
               ./tests/shell_words/cases.jsonl
             ];
           };

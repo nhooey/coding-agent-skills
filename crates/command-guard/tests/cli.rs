@@ -73,3 +73,54 @@ fn skill_presence_gate_and_jsonl_logging() {
     });
     assert_eq!(run_bin(&benign, dir.path(), &[]), "");
 }
+
+#[test]
+fn hooks_json_registers_session_start_dirty_guard_and_s6b_matcher() {
+    let hooks_path =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugin/hooks/hooks.json");
+    let raw = fs::read_to_string(&hooks_path).unwrap();
+    let doc: Value = serde_json::from_str(&raw).unwrap();
+
+    let session_start = doc["hooks"]["SessionStart"].as_array().unwrap();
+    let has_dirty_guard = session_start.iter().any(|entry| {
+        entry["hooks"].as_array().is_some_and(|hooks| {
+            hooks.iter().any(|h| {
+                h["command"]
+                    .as_str()
+                    .is_some_and(|c| c.contains("dirty-main-checkout-guard.sh"))
+            })
+        })
+    });
+    assert!(
+        has_dirty_guard,
+        "SessionStart must register dirty-main-checkout-guard.sh"
+    );
+
+    let pre_tool = doc["hooks"]["PreToolUse"].as_array().unwrap();
+    let cmd_guard_entry = pre_tool
+        .iter()
+        .find(|entry| {
+            entry["hooks"].as_array().is_some_and(|hooks| {
+                hooks.iter().any(|h| {
+                    h["command"]
+                        .as_str()
+                        .is_some_and(|c| c.contains("/bin/command-guard"))
+                })
+            })
+        })
+        .expect("PreToolUse must register bin/command-guard");
+    let matcher = cmd_guard_entry["matcher"].as_str().unwrap();
+    for tool in [
+        "Bash",
+        "run_command",
+        "Write",
+        "Edit",
+        "write_file",
+        "edit_file",
+    ] {
+        assert!(
+            matcher.split('|').any(|m| m == tool),
+            "command-guard matcher `{matcher}` missing `{tool}`"
+        );
+    }
+}

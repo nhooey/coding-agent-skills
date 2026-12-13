@@ -1,0 +1,22 @@
+{"id":"a1_root_find","harness":"claude","command":"find / -name foo","cwd":"/work","expect_decision":"deny","expect_contains":"(A1)"}
+{"id":"a2_desktop_rg","harness":"antigravity","command":"rg secret ~/Desktop","cwd":"/work","expect_decision":"deny","expect_contains":"(A2)"}
+{"id":"a2_library_mail_fd","harness":"claude","command":"fd msg ~/Library/Mail","cwd":"/work","expect_decision":"deny","expect_contains":"(A2)"}
+{"id":"a2_volumes_tree","harness":"claude","command":"tree /Volumes/Backup","cwd":"/work","expect_decision":"deny","expect_contains":"(A2)"}
+{"id":"a3_home_unbounded_find","harness":"claude","command":"find ~ -name '*.txt'","cwd":"/work","expect_decision":"deny","expect_contains":"(A3)"}
+{"id":"a3_home_maxdepth_1_allowed","harness":"claude","command":"find ~ -maxdepth 1 -name '*.txt'","cwd":"/work","expect_decision":"allow"}
+{"id":"a3_home_maxdepth_2_blocked","harness":"claude","command":"find ~ -maxdepth 2 -name '*.txt'","cwd":"/work","expect_decision":"deny","expect_contains":"(A3)"}
+{"id":"a3_du_max_depth_not_bound","harness":"claude","command":"du -d 1 ~","cwd":"/work","expect_decision":"deny","expect_contains":"(A3)"}
+{"id":"a3_tree_L1_allowed","harness":"claude","command":"tree -L 1 ~","cwd":"/work","expect_decision":"allow"}
+{"id":"a3_tree_l_follows_links","harness":"claude","command":"tree -l /work","cwd":"/work","symlink_targets":["/home/user/Documents/notes"],"expect_decision":"remind","expect_contains":"(B1)"}
+{"id":"b1_rg_follow_symlink","harness":"antigravity","command":"rg -L token /work","cwd":"/work","symlink_targets":["/home/user/Library/Mail"],"expect_decision":"remind","expect_contains":"(B1)"}
+{"id":"b2_glob_prefix","harness":"claude","command":"rg foo ~/Documents/*.md","cwd":"/work","expect_decision":"remind","expect_contains":"(B2)"}
+{"id":"b2_dotdot_escape","harness":"claude","command":"find ../../Desktop","cwd":"/home/user/a/b","expect_decision":"remind","expect_contains":"(B2)"}
+{"id":"non_recursive_ls_allowed","harness":"claude","command":"ls ~/Desktop","cwd":"/work","expect_decision":"allow"}
+{"id":"recursive_ls_blocked","harness":"claude","command":"ls -laR ~/Desktop","cwd":"/work","expect_decision":"deny","expect_contains":"(A2)"}
+{"id":"non_recursive_grep_allowed","harness":"claude","command":"grep foo ~/Desktop/a.txt","cwd":"/work","expect_decision":"allow"}
+{"id":"recursive_grep_blocked","harness":"claude","command":"grep -rn foo ~/Desktop","cwd":"/work","expect_decision":"deny","expect_contains":"(A2)"}
+{"id":"eza_tree_blocked","harness":"claude","command":"eza -T ~/Downloads","cwd":"/work","expect_decision":"deny","expect_contains":"(A2)"}
+{"id":"unexpanded_var_skipped","harness":"claude","command":"rg foo $SEARCH_DIR","cwd":"/work","expect_decision":"allow"}
+{"id":"allow_list_exempts_desktop","harness":"claude","command":"rg foo ~/Desktop","cwd":"/work","allow_list":["~/Desktop"],"expect_decision":"allow"}
+{"id":"remind_mode_downgrades_class_a","harness":"claude","command":"find / -name x","cwd":"/work","mode":"remind","expect_decision":"remind","expect_contains":"Scoped search paths: off"}
+{"id":"off_mode_silences","harness":"claude","command":"find / -name x","cwd":"/work","mode":"off","expect_decision":"allow"}

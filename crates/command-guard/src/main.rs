@@ -8,20 +8,30 @@
 //! 3. Scratchpad guard (loose program files in temp dirs, inline/heredoc writes)
 //! 4. Heavy command gate (wraps heavy build/test commands with `resource-gate`)
 
+mod scoped_search;
+mod small_guards;
+
 use std::env;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use hook_lib::hook_io::{
     build_log_entry, format_message, log_decision, make_decision, read_event_stdin, HookEvent,
     ToolKind,
 };
-use hook_lib::prefs::{get_mode, PrefsOptions};
+use hook_lib::prefs::{get, get_mode, PrefsOptions};
 use hook_lib::shell_words::{
     is_write_redirect, parse_commands, posix_basename, posix_normpath, ParsedShell, SimpleCommand,
     DEFAULT_MAX_DEPTH,
 };
 use regex::Regex;
 use serde_json::{Map, Value as JsonValue};
+
+use crate::scoped_search::{check_scoped_search, default_canonicalize, ScopedSearchConfig};
+use crate::small_guards::{
+    check_s6a_rm_trash, check_s6b_file_event, check_s6b_shell, RmGuardConfig, MACOS_SKILL,
+    SHELL_HYGIENE_SKILL,
+};
 
 const WORKFLOWS_SKILL: &str = "coding-agent-workflows";
 const SCRATCHPAD_SKILL: &str = "coding-agent-scratchpad-scripts";
@@ -108,12 +118,23 @@ struct CheckResult {
 struct DispatchContext<'a> {
     unattended: bool,
     has_resource_gate: bool,
+    is_darwin: bool,
+    workflows_enabled: bool,
+    shell_hygiene_enabled: bool,
+    macos_enabled: bool,
     tool_call_mode: &'static str,
     scratchpad_mode: &'static str,
     heavy_gate_mode: &'static str,
+    scoped_search_mode: &'static str,
+    scoped_search_allow: Vec<String>,
+    s6a_mode: &'static str,
+    s6b_mode: &'static str,
     tmpdir: Option<String>,
     home: String,
     has_marker: &'a dyn Fn(&str) -> bool,
+    canonicalize: &'a dyn Fn(&str) -> String,
+    git_symlink_targets: &'a dyn Fn(&str) -> Vec<String>,
+    git_toplevel: &'a dyn Fn(&str) -> Option<String>,
 }
 
 struct DispatchOutcome {
@@ -675,7 +696,38 @@ fn check_heavy_gate(
 // ---- dispatcher core
 
 fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
-    if event.event_name != "PreToolUse" || event.tool_kind != ToolKind::Bash {
+    if event.event_name != "PreToolUse" {
+        return DispatchOutcome {
+            response: None,
+            findings: Vec::new(),
+            rewritten: false,
+        };
+    }
+
+    if matches!(event.tool_kind, ToolKind::Write | ToolKind::Edit) {
+        if let Some(finding) = check_s6b_file_event(event, ctx.shell_hygiene_enabled, ctx.s6b_mode)
+        {
+            let cr = CheckResult {
+                check: finding.check,
+                skill: finding.skill,
+                mode: finding.mode,
+                message: finding.message,
+            };
+            let resp = make_decision(event, cr.mode, &cr.message, None);
+            return DispatchOutcome {
+                response: resp,
+                findings: vec![cr],
+                rewritten: false,
+            };
+        }
+        return DispatchOutcome {
+            response: None,
+            findings: Vec::new(),
+            rewritten: false,
+        };
+    }
+
+    if event.tool_kind != ToolKind::Bash {
         return DispatchOutcome {
             response: None,
             findings: Vec::new(),
@@ -692,10 +744,59 @@ fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
 
     let parsed = parse_commands(command, &event.cwd, &ctx.home, DEFAULT_MAX_DEPTH);
 
+    let scoped_cfg = ScopedSearchConfig {
+        enabled: ctx.shell_hygiene_enabled,
+        mode: ctx.scoped_search_mode,
+        allow_list: ctx.scoped_search_allow.clone(),
+        home: &ctx.home,
+        canonicalize: ctx.canonicalize,
+        git_symlink_targets: ctx.git_symlink_targets,
+    };
+    let scoped_finding = check_scoped_search(&parsed, &scoped_cfg).map(|f| CheckResult {
+        check: "scoped-search-paths",
+        skill: scoped_search::SKILL,
+        mode: f.mode,
+        message: f.message,
+    });
+
+    let rm_cfg = RmGuardConfig {
+        is_darwin: ctx.is_darwin,
+        enabled: ctx.macos_enabled,
+        mode: ctx.s6a_mode,
+        home: &ctx.home,
+        tmpdir: ctx.tmpdir.as_deref(),
+        git_toplevel: ctx.git_toplevel,
+    };
+    let s6a_finding = check_s6a_rm_trash(&parsed, &rm_cfg).map(|f| CheckResult {
+        check: f.check,
+        skill: f.skill,
+        mode: f.mode,
+        message: f.message,
+    });
+
+    let s6b_finding =
+        check_s6b_shell(&parsed, ctx.shell_hygiene_enabled, ctx.s6b_mode).map(|f| CheckResult {
+            check: f.check,
+            skill: f.skill,
+            mode: f.mode,
+            message: f.message,
+        });
+
     let findings: Vec<CheckResult> = [
         check_unattended(&parsed, ctx.unattended),
-        check_tool_call_cd_chain(&parsed, ctx.tool_call_mode),
-        check_scratchpad(&parsed, ctx),
+        if ctx.workflows_enabled {
+            check_tool_call_cd_chain(&parsed, ctx.tool_call_mode)
+        } else {
+            None
+        },
+        if ctx.workflows_enabled {
+            check_scratchpad(&parsed, ctx)
+        } else {
+            None
+        },
+        scoped_finding,
+        s6a_finding,
+        s6b_finding,
     ]
     .into_iter()
     .flatten()
@@ -715,8 +816,11 @@ fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
         };
     }
 
-    let updated_input =
-        check_heavy_gate(&parsed, event, ctx.has_resource_gate, ctx.heavy_gate_mode);
+    let updated_input = if ctx.workflows_enabled {
+        check_heavy_gate(&parsed, event, ctx.has_resource_gate, ctx.heavy_gate_mode)
+    } else {
+        None
+    };
     let reminds: Vec<&CheckResult> = findings.iter().filter(|f| f.mode == "remind").collect();
     let combined_remind = reminds
         .iter()
@@ -745,7 +849,7 @@ fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
 
 // ---- thin I/O shell
 
-fn has_skill_installed(home: &Path, project_dir: Option<&Path>) -> bool {
+fn skill_roots(home: &Path, project_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Some(dir) = env::var_os("AGENT_SKILLS_DIR").filter(|v| !v.is_empty()) {
         roots.push(PathBuf::from(dir));
@@ -756,10 +860,13 @@ fn has_skill_installed(home: &Path, project_dir: Option<&Path>) -> bool {
     roots.push(home.join(".agents").join("skills"));
     roots.push(home.join(".claude").join("skills"));
     roots.push(home.join(".gemini").join("antigravity-cli").join("skills"));
+    roots
+}
 
+fn has_any_skill(roots: &[PathBuf], names: &[&str]) -> bool {
     roots
         .iter()
-        .any(|root| root.join(WORKFLOWS_SKILL).is_dir() || root.join(SCRATCHPAD_SKILL).is_dir())
+        .any(|root| names.iter().any(|name| root.join(name).is_dir()))
 }
 
 fn has_binary_on_path(name: &str) -> bool {
@@ -772,6 +879,68 @@ fn has_binary_on_path(name: &str) -> bool {
 fn has_project_marker_fs(folder: &str) -> bool {
     let base = Path::new(folder);
     PROJECT_MARKERS.iter().any(|m| base.join(m).exists())
+}
+
+fn git_toplevel_fs(dir: &str) -> Option<String> {
+    let target = if dir.is_empty() { "." } else { dir };
+    let out = Command::new("git")
+        .args(["-C", target, "rev-parse", "--show-toplevel"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(out.stdout).ok()?;
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn git_symlink_targets_fs(root: &str) -> Vec<String> {
+    let Some(toplevel) = git_toplevel_fs(root) else {
+        return Vec::new();
+    };
+    let Ok(out) = Command::new("git")
+        .args(["-C", &toplevel, "ls-files", "-s"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let Ok(stdout) = String::from_utf8(out.stdout) else {
+        return Vec::new();
+    };
+    let mut targets = Vec::new();
+    for line in stdout.lines() {
+        if !line.starts_with("120000 ") {
+            continue;
+        }
+        if let Some((_, rel)) = line.split_once('\t') {
+            let link_path = Path::new(&toplevel).join(rel);
+            if let Ok(resolved) = link_path.canonicalize() {
+                if let Some(s) = resolved.to_str() {
+                    targets.push(s.to_string());
+                }
+            }
+        }
+    }
+    targets
+}
+
+fn parse_allow_list(raw: Option<String>) -> Vec<String> {
+    raw.map(|s| {
+        s.split(',')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .map(ToOwned::to_owned)
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 fn main() {
@@ -792,7 +961,13 @@ fn main() {
             }
         });
 
-    if !unattended && !skip_gate && !has_skill_installed(&home, project_dir.as_deref()) {
+    let roots = skill_roots(&home, project_dir.as_deref());
+    let workflows_enabled =
+        skip_gate || has_any_skill(&roots, &[WORKFLOWS_SKILL, SCRATCHPAD_SKILL]);
+    let shell_hygiene_enabled = skip_gate || has_any_skill(&roots, &[SHELL_HYGIENE_SKILL]);
+    let macos_enabled = skip_gate || has_any_skill(&roots, &[MACOS_SKILL]);
+
+    if !unattended && !workflows_enabled && !shell_hygiene_enabled && !macos_enabled {
         return;
     }
 
@@ -807,12 +982,38 @@ fn main() {
     let ctx = DispatchContext {
         unattended,
         has_resource_gate: has_binary_on_path("resource-gate"),
+        is_darwin: cfg!(target_os = "macos"),
+        workflows_enabled,
+        shell_hygiene_enabled,
+        macos_enabled,
         tool_call_mode: get_mode(WORKFLOWS_SKILL, "Tool call guard", &prefs_opts, "block"),
         scratchpad_mode: get_mode(SCRATCHPAD_SKILL, "Scratchpad guard", &prefs_opts, "remind"),
         heavy_gate_mode: get_mode(WORKFLOWS_SKILL, "Heavy command gate", &prefs_opts, "remind"),
+        scoped_search_mode: get_mode(
+            SHELL_HYGIENE_SKILL,
+            "Scoped search paths",
+            &prefs_opts,
+            "block",
+        ),
+        scoped_search_allow: parse_allow_list(get(
+            SHELL_HYGIENE_SKILL,
+            "Scoped search allow",
+            &prefs_opts,
+            None,
+        )),
+        s6a_mode: get_mode(MACOS_SKILL, "Trash over rm", &prefs_opts, "remind"),
+        s6b_mode: get_mode(
+            SHELL_HYGIENE_SKILL,
+            "No dotenv writes",
+            &prefs_opts,
+            "block",
+        ),
         tmpdir: env::var("TMPDIR").ok().filter(|v| !v.is_empty()),
         home: home.to_string_lossy().into_owned(),
         has_marker: &has_project_marker_fs,
+        canonicalize: &default_canonicalize,
+        git_symlink_targets: &git_symlink_targets_fs,
+        git_toplevel: &git_toplevel_fs,
     };
 
     let outcome = dispatch(&event, &ctx);
@@ -875,16 +1076,39 @@ mod tests {
         .unwrap()
     }
 
+    fn identity_canon(p: &str) -> String {
+        p.to_string()
+    }
+
+    fn no_symlinks(_: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn no_toplevel(_: &str) -> Option<String> {
+        None
+    }
+
     fn default_ctx(has_marker: &dyn Fn(&str) -> bool) -> DispatchContext<'_> {
         DispatchContext {
             unattended: false,
             has_resource_gate: false,
+            is_darwin: true,
+            workflows_enabled: true,
+            shell_hygiene_enabled: true,
+            macos_enabled: true,
             tool_call_mode: "block",
             scratchpad_mode: "remind",
             heavy_gate_mode: "remind",
+            scoped_search_mode: "block",
+            scoped_search_allow: Vec::new(),
+            s6a_mode: "remind",
+            s6b_mode: "block",
             tmpdir: None,
             home: "/home/user".to_string(),
             has_marker,
+            canonicalize: &identity_canon,
+            git_symlink_targets: &no_symlinks,
+            git_toplevel: &no_toplevel,
         }
     }
 
@@ -1007,5 +1231,253 @@ mod tests {
 
         let out_already = dispatch(&claude_bash("resource-gate run -- pytest"), &ctx);
         assert!(out_already.response.is_none());
+    }
+
+    #[derive(serde::Deserialize)]
+    struct ScopedFixtureCase {
+        id: String,
+        harness: String,
+        command: String,
+        cwd: String,
+        #[serde(default = "default_block")]
+        mode: String,
+        #[serde(default)]
+        allow_list: Vec<String>,
+        #[serde(default)]
+        symlink_targets: Vec<String>,
+        expect_decision: String,
+        expect_contains: Option<String>,
+    }
+
+    fn default_block() -> String {
+        "block".to_string()
+    }
+
+    #[test]
+    fn scoped_search_fixture_cases() {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/scoped_search_cases.jsonl");
+        let content = std::fs::read_to_string(&fixture).unwrap();
+        let cases: Vec<ScopedFixtureCase> = content
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert!(!cases.is_empty());
+
+        let no_marker = |_: &str| false;
+        for case in &cases {
+            let symlinks = case.symlink_targets.clone();
+            let sym_fn = move |_: &str| symlinks.clone();
+            let mode_static: &'static str = match case.mode.as_str() {
+                "off" => "off",
+                "remind" => "remind",
+                _ => "block",
+            };
+            let mut ctx = default_ctx(&no_marker);
+            ctx.scoped_search_mode = mode_static;
+            ctx.scoped_search_allow = case.allow_list.clone();
+            ctx.git_symlink_targets = &sym_fn;
+            ctx.workflows_enabled = false;
+            ctx.macos_enabled = false;
+
+            let event = if case.harness == "antigravity" {
+                parse_event(&json!({
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "run_command",
+                    "tool_input": {"CommandLine": case.command},
+                    "working_directory": case.cwd,
+                    "conversation_id": "conv-1"
+                }))
+                .unwrap()
+            } else {
+                parse_event(&json!({
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": case.command},
+                    "cwd": case.cwd,
+                    "session_id": "sess-1"
+                }))
+                .unwrap()
+            };
+
+            let out = dispatch(&event, &ctx);
+            match case.expect_decision.as_str() {
+                "allow" => assert!(
+                    out.response.is_none(),
+                    "case `{}` expected allow, got {:?}",
+                    case.id,
+                    out.response
+                ),
+                "deny" => {
+                    let resp = out
+                        .response
+                        .unwrap_or_else(|| panic!("case `{}` expected deny", case.id));
+                    assert_eq!(
+                        resp["hookSpecificOutput"]["permissionDecision"], "deny",
+                        "case `{}`",
+                        case.id
+                    );
+                    if let Some(needle) = &case.expect_contains {
+                        let reason = resp["hookSpecificOutput"]["permissionDecisionReason"]
+                            .as_str()
+                            .unwrap();
+                        assert!(
+                            reason.contains(needle),
+                            "case `{}` reason `{reason}` missing `{needle}`",
+                            case.id
+                        );
+                    }
+                }
+                "remind" => {
+                    let resp = out
+                        .response
+                        .unwrap_or_else(|| panic!("case `{}` expected remind", case.id));
+                    let msg = resp["hookSpecificOutput"]["additionalContext"]
+                        .as_str()
+                        .unwrap_or_else(|| panic!("case `{}` expected additionalContext", case.id));
+                    if let Some(needle) = &case.expect_contains {
+                        assert!(
+                            msg.contains(needle),
+                            "case `{}` msg `{msg}` missing `{needle}`",
+                            case.id
+                        );
+                    }
+                }
+                other => panic!("unexpected expect_decision `{other}`"),
+            }
+        }
+    }
+
+    #[derive(serde::Deserialize)]
+    struct SmallGuardFixtureCase {
+        id: String,
+        kind: String,
+        harness: String,
+        #[serde(default = "default_true")]
+        is_darwin: bool,
+        command: Option<String>,
+        file_path: Option<String>,
+        #[serde(default)]
+        cwd: String,
+        git_toplevel: Option<String>,
+        expect_decision: String,
+        expect_contains: Option<String>,
+    }
+
+    fn default_true() -> bool {
+        true
+    }
+
+    #[test]
+    fn small_guards_fixture_cases() {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/small_guards_cases.jsonl");
+        let content = std::fs::read_to_string(&fixture).unwrap();
+        let cases: Vec<SmallGuardFixtureCase> = content
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert!(!cases.is_empty());
+
+        let no_marker = |_: &str| false;
+        for case in &cases {
+            let top = case.git_toplevel.clone();
+            let top_fn = move |_: &str| top.clone();
+            let mut ctx = default_ctx(&no_marker);
+            ctx.is_darwin = case.is_darwin;
+            ctx.workflows_enabled = false;
+            ctx.scoped_search_mode = "off";
+            ctx.git_toplevel = &top_fn;
+
+            let event = match (case.kind.as_str(), case.harness.as_str()) {
+                ("bash", "antigravity") => parse_event(&json!({
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "run_command",
+                    "tool_input": {"CommandLine": case.command.as_deref().unwrap()},
+                    "working_directory": case.cwd,
+                }))
+                .unwrap(),
+                ("bash", _) => parse_event(&json!({
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Bash",
+                    "tool_input": {"command": case.command.as_deref().unwrap()},
+                    "cwd": case.cwd,
+                }))
+                .unwrap(),
+                ("write", "antigravity") => parse_event(&json!({
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "write_file",
+                    "tool_input": {"Path": case.file_path.as_deref().unwrap()},
+                }))
+                .unwrap(),
+                ("write", _) => parse_event(&json!({
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Write",
+                    "tool_input": {"file_path": case.file_path.as_deref().unwrap()},
+                }))
+                .unwrap(),
+                ("edit", "antigravity") => parse_event(&json!({
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "edit_file",
+                    "tool_input": {"Path": case.file_path.as_deref().unwrap()},
+                }))
+                .unwrap(),
+                ("edit", _) => parse_event(&json!({
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": "Edit",
+                    "tool_input": {"file_path": case.file_path.as_deref().unwrap()},
+                }))
+                .unwrap(),
+                other => panic!("unexpected kind/harness {other:?}"),
+            };
+
+            let out = dispatch(&event, &ctx);
+            match case.expect_decision.as_str() {
+                "allow" => assert!(
+                    out.response.is_none(),
+                    "case `{}` expected allow, got {:?}",
+                    case.id,
+                    out.response
+                ),
+                "deny" => {
+                    let resp = out
+                        .response
+                        .unwrap_or_else(|| panic!("case `{}` expected deny", case.id));
+                    assert_eq!(
+                        resp["hookSpecificOutput"]["permissionDecision"], "deny",
+                        "case `{}`",
+                        case.id
+                    );
+                    if let Some(needle) = &case.expect_contains {
+                        let reason = resp["hookSpecificOutput"]["permissionDecisionReason"]
+                            .as_str()
+                            .unwrap();
+                        assert!(
+                            reason.contains(needle),
+                            "case `{}` reason `{reason}` missing `{needle}`",
+                            case.id
+                        );
+                    }
+                }
+                "remind" => {
+                    let resp = out
+                        .response
+                        .unwrap_or_else(|| panic!("case `{}` expected remind", case.id));
+                    let msg = resp["hookSpecificOutput"]["additionalContext"]
+                        .as_str()
+                        .unwrap_or_else(|| panic!("case `{}` expected additionalContext", case.id));
+                    if let Some(needle) = &case.expect_contains {
+                        assert!(
+                            msg.contains(needle),
+                            "case `{}` msg `{msg}` missing `{needle}`",
+                            case.id
+                        );
+                    }
+                }
+                other => panic!("unexpected expect_decision `{other}`"),
+            }
+        }
     }
 }

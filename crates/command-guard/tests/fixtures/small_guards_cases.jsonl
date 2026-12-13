@@ -1,0 +1,24 @@
+{"id":"s6a_darwin_rm_outside_reminds","kind":"bash","harness":"claude","is_darwin":true,"command":"rm ~/old-file.txt","cwd":"/work","git_toplevel":"/work","expect_decision":"remind","expect_contains":"/usr/bin/trash"}
+{"id":"s6a_non_darwin_rm_allowed","kind":"bash","harness":"claude","is_darwin":false,"command":"rm ~/old-file.txt","cwd":"/work","git_toplevel":"/work","expect_decision":"allow"}
+{"id":"s6a_rm_root_blocked","kind":"bash","harness":"antigravity","is_darwin":true,"command":"rm -rf /","cwd":"/work","expect_decision":"deny","expect_contains":"filesystem root"}
+{"id":"s6a_rm_worktree_file_allowed","kind":"bash","harness":"claude","is_darwin":true,"command":"rm src/temp.rs","cwd":"/work","git_toplevel":"/work","expect_decision":"allow"}
+{"id":"s6a_rm_worktree_toplevel_reminds","kind":"bash","harness":"claude","is_darwin":true,"command":"rm -rf /work","cwd":"/work","git_toplevel":"/work","expect_decision":"remind","expect_contains":"/usr/bin/trash"}
+{"id":"s6a_rm_worktree_git_dir_reminds","kind":"bash","harness":"claude","is_darwin":true,"command":"rm -rf .git/index","cwd":"/work","git_toplevel":"/work","expect_decision":"remind","expect_contains":"/usr/bin/trash"}
+{"id":"s6a_rm_tmp_and_brain_scratch_allowed","kind":"bash","harness":"claude","is_darwin":true,"command":"rm /tmp/a.txt /private/tmp/b.txt ~/.gemini/antigravity-cli/brain/abc/scratch/c.txt","cwd":"/work","expect_decision":"allow"}
+{"id":"s6a_rm_unresolved_var_reminds","kind":"bash","harness":"claude","is_darwin":true,"command":"rm $OLD_PATH/file","cwd":"/work","expect_decision":"remind","expect_contains":"unresolved path"}
+{"id":"s6a_find_delete_reminds","kind":"bash","harness":"claude","is_darwin":true,"command":"find ~/old -name '*.log' -delete","cwd":"/work","expect_decision":"remind","expect_contains":"/usr/bin/trash"}
+{"id":"s6a_find_exec_rm_reminds","kind":"bash","harness":"claude","is_darwin":true,"command":"find ~/old -name '*.log' -exec rm -f {} +","cwd":"/work","expect_decision":"remind","expect_contains":"/usr/bin/trash"}
+{"id":"s6b_write_dotenv_blocked","kind":"write","harness":"claude","file_path":"/work/.env","expect_decision":"deny","expect_contains":"secretspec run"}
+{"id":"s6b_edit_dotenv_local_blocked","kind":"edit","harness":"antigravity","file_path":"/work/.env.local","expect_decision":"deny","expect_contains":"secretspec run"}
+{"id":"s6b_write_suffix_dotenv_blocked","kind":"write","harness":"claude","file_path":"/work/prod.env","expect_decision":"deny","expect_contains":"secretspec run"}
+{"id":"s6b_write_envrc_allowed","kind":"write","harness":"claude","file_path":"/work/.envrc","expect_decision":"allow"}
+{"id":"s6b_write_dotenv_example_allowed","kind":"write","harness":"claude","file_path":"/work/.env.example","expect_decision":"allow"}
+{"id":"s6b_write_dotenv_sample_allowed","kind":"edit","harness":"antigravity","file_path":"/work/.env.local.sample","expect_decision":"allow"}
+{"id":"s6b_write_dotenv_template_allowed","kind":"write","harness":"claude","file_path":"/work/.env.template","expect_decision":"allow"}
+{"id":"s6b_write_dotenv_dist_defaults_allowed","kind":"write","harness":"claude","file_path":"/work/.env.defaults","expect_decision":"allow"}
+{"id":"s6b_bash_redirect_dotenv_blocked","kind":"bash","harness":"claude","command":"echo API_KEY=1 > .env","cwd":"/work","expect_decision":"deny","expect_contains":"secretspec run"}
+{"id":"s6b_bash_tee_dotenv_local_blocked","kind":"bash","harness":"antigravity","command":"echo API_KEY=1 | tee .env.local","cwd":"/work","expect_decision":"deny","expect_contains":"secretspec run"}
+{"id":"s6b_bash_cp_dotenv_blocked","kind":"bash","harness":"claude","command":"cp .env.example .env","cwd":"/work","expect_decision":"deny","expect_contains":"secretspec run"}
+{"id":"s6b_bash_sed_inplace_dotenv_blocked","kind":"bash","harness":"claude","command":"sed -i '' 's/a/b/' .env","cwd":"/work","expect_decision":"deny","expect_contains":"secretspec run"}
+{"id":"s6b_bash_redirect_envrc_allowed","kind":"bash","harness":"claude","command":"echo use_flake > .envrc","cwd":"/work","expect_decision":"allow"}
+{"id":"s6b_bash_redirect_dotenv_example_allowed","kind":"bash","harness":"claude","command":"echo API_KEY= > .env.example","cwd":"/work","expect_decision":"allow"}
