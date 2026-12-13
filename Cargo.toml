@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/hook-lib",
     "crates/command-guard",
+    "crates/reply-checks",
 ]
 
 [workspace.package]

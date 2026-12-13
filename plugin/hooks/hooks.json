@@ -100,7 +100,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/reply-lint-hook.sh\""
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/reply-checks\""
           }
         ]
       }

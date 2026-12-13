@@ -140,6 +140,14 @@
               doCheck = false;
             }
           );
+          replyChecksPkg = craneLib.buildPackage (
+            commonCraneArgs
+            // {
+              pname = "reply-checks";
+              cargoExtraArgs = "--package reply-checks";
+              doCheck = false;
+            }
+          );
 
           # The tools a skill's scripts run, by the hook script that runs
           # them: on PATH in the dev shell and the tests, and set on PATH in
@@ -259,12 +267,14 @@
           # by listing its script here and running it from plugin/hooks/hooks.json.
           packages = base.packages.${system} // {
             command-guard = commandGuardPkg;
+            reply-checks = replyChecksPkg;
             hooks-plugin = import ./nix/hooks-plugin.nix {
               inherit pkgs scriptInputs;
               inherit (inputs.agent-plugins-nix.lib) mkClaudePlugin;
               src = ./plugin;
               hookBins = [
                 "${commandGuardPkg}/bin/command-guard"
+                "${replyChecksPkg}/bin/reply-checks"
               ];
               hookScripts = [
                 ./skills/coding-agent-workflows/scripts/session-build-limits.sh
@@ -278,10 +288,6 @@
                 ./skills/coding-agent-workflows/scripts/memory_write_reminder.py
                 ./skills/coding-agent-browser-workflows/scripts/browser-check-hook.sh
                 ./skills/coding-agent-browser-workflows/scripts/browser_check_hook.py
-                ./skills/coding-agent-kanban-turn-responses/scripts/reply-lint-hook.sh
-                ./skills/coding-agent-kanban-turn-responses/scripts/reply_lint_hook.py
-                ./skills/coding-agent-kanban-turn-responses/scripts/lint_reply.py
-                ./skills/coding-agent-kanban-turn-responses/scripts/reply_turns.py
               ];
             };
           };
@@ -365,6 +371,7 @@
             # README's example has the same headers. The headless runner's
             # unreadable outcome fixture is not JSON on purpose.
             settings.formatter.prettier.excludes = [
+              "crates/reply-checks/tests/fixtures/*.md"
               "skills/coding-agent-kanban-turn-responses/examples.md"
               "skills/coding-agent-kanban-turn-responses/README.md"
               "tests/coding-agent-workflows/fixtures/night/eps.outcome.json"
