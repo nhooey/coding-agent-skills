@@ -9,11 +9,19 @@
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/session-build-limits.sh\""
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/dirty-main-checkout-guard.sh\""
+          }
+        ]
       }
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|run_command",
+        "matcher": "Bash|run_command|Write|Edit|write_file|edit_file",
         "hooks": [
           {
             "type": "command",

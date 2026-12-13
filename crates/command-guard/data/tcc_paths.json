@@ -1,0 +1,28 @@
+{
+  "home_relative": [
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "Pictures",
+    "Movies",
+    "Music",
+    "Library/Mobile Documents",
+    "Library/CloudStorage",
+    "Library/Mail",
+    "Library/Messages",
+    "Library/Safari",
+    "Library/Containers",
+    "Library/Group Containers",
+    "Library/Calendars",
+    "Library/Reminders",
+    "Library/Cookies",
+    "Library/HomeKit",
+    "Library/Accounts",
+    "Library/Suggestions",
+    "Library/Application Support/AddressBook",
+    "Library/Application Support/CallHistoryDB"
+  ],
+  "absolute": [
+    "/Volumes"
+  ]
+}
