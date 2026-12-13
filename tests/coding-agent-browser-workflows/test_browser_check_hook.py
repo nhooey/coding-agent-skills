@@ -120,7 +120,7 @@ class Choice(unittest.TestCase):
         old = NOW - hook.LIFETIME - 1
         for setting, kind in (("remind", context), ("deny", denied)):
             for start in (hook.Record(checked=old), hook.Record(caught=old)):
-                with self.subTest(setting=setting, start=start):
+                with self.subTest(setting=setting, start=repr(start)):
                     (output,) = run_steps(setting, (pre("navigate"),), start=start)
                     self.assertTrue(kind(output))
         fresh = hook.Record(checked=NOW - hook.LIFETIME + 60)

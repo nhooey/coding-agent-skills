@@ -88,6 +88,9 @@ FAKE_CLAUDE = textwrap.dedent(
             {{"type": "text", "text": "Plan.\\n⛳ skills/coding-agent-usage-line-report-eta: ETA 4m"}}]}}}}), flush=True)
         print('{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"toolu_1","name":"Bash","input":{{}}}}]}}}}', flush=True)
         time.sleep(1.5)
+    if mode == "hang":
+        import time
+        time.sleep(60)
     done_text = ("opened https://github.com/nhooey/example/pull/42"
                  if mode == "commit-pr" else "done in " + os.getcwd())
     print(json.dumps({{"type": "result", "is_error": False, "result": done_text,
@@ -1325,8 +1328,8 @@ class Runs(unittest.TestCase):
         self.assertIn(str(self.alpha), outcome["cleanup"])
 
     def test_the_lock_is_released_when_the_session_times_out(self):
-        code, out = self.run_one(self.alpha, "--timeout", "0.01", mode="slow")
-        self.assertEqual((code, json.loads(out)["result"]), (1, "timed out after 0.01 min"))
+        code, out = self.run_one(self.alpha, "--timeout", "0.05", mode="hang")
+        self.assertEqual((code, json.loads(out)["result"]), (1, "timed out after 0.05 min"))
         self.assertTrue(self.session_lock().startswith("headless t1 pid "))
         self.assertIsNone(lock_of_worktree(run_headless.worktree_path(self.alpha, "t1")))
 

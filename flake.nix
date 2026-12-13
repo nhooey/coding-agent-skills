@@ -107,7 +107,10 @@
 
           # The Python the tests run under: the skills' scripts use only the
           # standard library, and the tests may use these libraries too.
-          testPython = pkgs.python3.withPackages (ps: [ ps.pytest ]);
+          testPython = pkgs.python3.withPackages (ps: [
+            ps.pytest
+            ps.pytest-xdist
+          ]);
 
           craneLib = inputs.crane.mkLib pkgs;
           rustSrc = lib.fileset.toSource {
@@ -198,7 +201,7 @@
               fi
               status=0
               if [ ''${#python_tests[@]} -gt 0 ]; then
-                pytest "''${python_tests[@]}" || status=1
+                pytest -q -p no:cacheprovider -n "''${NIX_BUILD_CORES:-auto}" --durations=10 "''${python_tests[@]}" || status=1
               fi
               for test in "''${shell_tests[@]}"; do
                 echo "==== $test"
