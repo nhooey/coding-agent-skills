@@ -268,7 +268,7 @@ class ResolveTest(AppsTest):
         broken = make_app(self.root, "Broken", b"<plist><dict><key>")
         no_id = make_app(self.root, "NoId", plistlib.dumps({"CFBundleName": "x"}))
         for path in (broken, no_id, self.root / "Missing.app"):
-            with self.subTest(path=path):
+            with self.subTest(path=str(path)):
                 app, why = which_browser.resolve(str(path), FakeMac())
                 self.assertIsNone(app)
                 self.assertIn("has no bundle id", why)

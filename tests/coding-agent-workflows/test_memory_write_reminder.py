@@ -60,7 +60,7 @@ class Choice(unittest.TestCase):
             "/home/me/.claude/projects/p/memory/../CLAUDE.md",
             "/other/.claude/projects/p/memory/feedback.md",
         ):
-            with self.subTest(path=path):
+            with self.subTest(path=str(path)):
                 self.assertIsNone(hook.decide(event(path), HOME, CONFIG, False))
 
     def test_other_tools_get_nothing(self):
@@ -104,7 +104,7 @@ class EndToEnd(unittest.TestCase):
     def test_memory_md_in_a_repository_gets_nothing(self):
         repo = self.home / "git" / "project"
         for path in (repo / "MEMORY.md", repo / "memory" / "MEMORY.md"):
-            with self.subTest(path=path):
+            with self.subTest(path=str(path)):
                 self.assertEqual(self.run_hook(event(str(path))), "")
         self.assertFalse(self.data.exists())
 
