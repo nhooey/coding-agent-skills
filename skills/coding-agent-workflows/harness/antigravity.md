@@ -9,6 +9,7 @@ Use plain text only for trivial yes/no confirmations when `ask_question` is unne
 
 Run terminal commands sandboxed (`BypassSandbox: false`) first.
 Use `BypassSandbox: true` only for the individual command that genuinely needs network, host auth, or external access (splitting mixed chains so build/test steps stay sandboxed), keeping `toolSummary` identical on retry.
+`git` commands that write `.git/*.lock` metadata (`git merge --ff-only`, `git fetch`, `git push`, `git branch -D`, `git worktree`) fail under the default macOS sandbox on `.git/*.lock`; invoke them directly with `BypassSandbox: true` as standalone commands without chaining unrelated steps.
 
 When invoking allowlisted tools under `BypassSandbox: true`, follow strict standalone command hygiene so prefix-based auto-approval matches without prompting:
 

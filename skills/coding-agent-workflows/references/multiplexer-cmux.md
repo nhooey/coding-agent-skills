@@ -4,10 +4,10 @@
 
 ## Declarative workspace creation
 
-Create a workspace, its splits, its named terminal tabs, and its named browser tabs in a single RPC call with `cmux new-workspace`:
+Create a workspace, its splits, its named terminal tabs, and its named browser tabs in a single RPC call with `cmux workspace create`:
 
 ```bash
-cmux new-workspace \
+cmux workspace create \
   --group "Payments" \
   --name "billing-api" \
   --cwd "/path/to/billing-api" \
@@ -47,6 +47,7 @@ cmux new-workspace \
 
 ## Renaming and inspecting
 
+- **Manage workspaces with canonical subcommands:** use `cmux workspace list`, `cmux workspace create`, `cmux workspace close`, `cmux workspace rename`, and `cmux workspace select` instead of the deprecated `list-workspaces`, `new-workspace`, `close-workspace`, `rename-workspace`, and `select-workspace` aliases.
 - **Rename an existing tab:** `cmux rename-tab --surface <surface-ref> "schema"`.
 - **Inspect the full hierarchy:** `cmux tree --all` lists workspace groups, workspaces, panes, and surfaces with their refs and titles.
 - **Read live terminal output:** `cmux read-screen --surface <surface-ref>` captures what a terminal tab currently displays without stealing focus.
