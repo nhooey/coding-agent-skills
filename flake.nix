@@ -27,6 +27,7 @@
         treefmt-nix.follows = "treefmt-nix";
       };
     };
+    crane.url = "github:ipetkov/crane";
     devshell = {
       url = "github:numtide/devshell";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -107,6 +108,37 @@
           # The Python the tests run under: the skills' scripts use only the
           # standard library, and the tests may use these libraries too.
           testPython = pkgs.python3.withPackages (ps: [ ps.pytest ]);
+
+          craneLib = inputs.crane.mkLib pkgs;
+          rustSrc = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./Cargo.toml
+              ./Cargo.lock
+              ./crates
+              ./tests/shell_words/cases.jsonl
+            ];
+          };
+          commonCraneArgs = {
+            src = rustSrc;
+            strictDeps = true;
+            pname = "coding-agent-skills-hooks";
+            version = "0.1.0";
+          };
+          cargoArtifactsDev = craneLib.buildDepsOnly (
+            commonCraneArgs
+            // {
+              CARGO_PROFILE = "dev";
+            }
+          );
+          commandGuardPkg = craneLib.buildPackage (
+            commonCraneArgs
+            // {
+              pname = "command-guard";
+              cargoExtraArgs = "--package command-guard";
+              doCheck = false;
+            }
+          );
 
           # The tools a skill's scripts run, by the hook script that runs
           # them: on PATH in the dev shell and the tests, and set on PATH in
@@ -225,18 +257,18 @@
           # with each hook script copied in from its skill. A skill adds a hook
           # by listing its script here and running it from plugin/hooks/hooks.json.
           packages = base.packages.${system} // {
+            command-guard = commandGuardPkg;
             hooks-plugin = import ./nix/hooks-plugin.nix {
               inherit pkgs scriptInputs;
               inherit (inputs.agent-plugins-nix.lib) mkClaudePlugin;
               src = ./plugin;
+              hookBins = [
+                "${commandGuardPkg}/bin/command-guard"
+              ];
               hookScripts = [
                 ./skills/coding-agent-workflows/scripts/session-build-limits.sh
-                ./skills/coding-agent-workflows/scripts/heavy-command-gate.sh
-                ./skills/coding-agent-workflows/scripts/heavy_command_gate.py
                 ./skills/coding-agent-workflows/scripts/dirty-main-checkout-guard.sh
                 ./skills/coding-agent-workflows/scripts/dirty_main_checkout_guard.py
-                ./skills/coding-agent-workflows/scripts/unattended-commit-only-guard.sh
-                ./skills/coding-agent-workflows/scripts/unattended_commit_only_guard.py
                 ./skills/coding-agent-workflows/scripts/scratchpad-guard.sh
                 ./skills/coding-agent-workflows/scripts/scratchpad_guard.py
                 ./skills/coding-agent-workflows/scripts/tool-call-guard.sh
@@ -260,6 +292,30 @@
             ${lib.getExe checkHooksPlugin} ${config.packages.hooks-plugin}
             touch $out
           '';
+
+          # Fast Crane checks (dev profile + doInstallCargoArtifacts = false on leaf checks).
+          checks.rust-tests = craneLib.cargoTest (
+            commonCraneArgs
+            // {
+              cargoArtifacts = cargoArtifactsDev;
+              CARGO_PROFILE = "dev";
+              doInstallCargoArtifacts = false;
+            }
+          );
+          checks.rust-clippy = craneLib.cargoClippy (
+            commonCraneArgs
+            // {
+              cargoArtifacts = cargoArtifactsDev;
+              CARGO_PROFILE = "dev";
+              cargoClippyExtraArgs = "--all-targets -- --deny warnings";
+              doInstallCargoArtifacts = false;
+            }
+          );
+          checks.rust-fmt = craneLib.cargoFmt {
+            src = rustSrc;
+            pname = "coding-agent-skills-hooks";
+            version = "0.1.0";
+          };
 
           apps = base.apps.${system};
 
@@ -328,6 +384,10 @@
               Run {bold}menu{reset} to list available commands.
             '';
             packages = [
+              pkgs.cargo
+              pkgs.clippy
+              pkgs.rustc
+              pkgs.rustfmt
               testPython
               pkgs.typescript
             ]
