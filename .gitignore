@@ -1,3 +1,6 @@
+# Rust build artifacts
+/target/
+
 # Nix build outputs
 /result
 /result-*

@@ -43,7 +43,7 @@
                   "type": { "const": "command" },
                   "command": {
                     "type": "string",
-                    "pattern": "^bash \"\\$\\{CLAUDE_PLUGIN_ROOT\\}/scripts/[^\"/]+\"$"
+                    "pattern": "^(bash \"\\$\\{CLAUDE_PLUGIN_ROOT\\}/scripts/[^\"/]+\"|\"\\$\\{CLAUDE_PLUGIN_ROOT\\}/bin/[^\"/]+\")$"
                   }
                 }
               }

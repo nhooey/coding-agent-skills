@@ -12,6 +12,9 @@
   # Hook scripts, each copied to scripts/<its name>, which hooks.json runs as
   # `bash "${CLAUDE_PLUGIN_ROOT}/scripts/<name>"`.
   hookScripts,
+  # Compiled hook binaries, each copied to bin/<its name>, which hooks.json runs
+  # directly as `"${CLAUDE_PLUGIN_ROOT}/bin/<name>"`.
+  hookBins ? [ ],
   # The packages a hook script runs, by its name: the plugin's copy of the
   # script puts their bin/ folders on PATH, ahead of the caller's, on its
   # second line.
@@ -31,6 +34,13 @@ mkClaudePlugin pkgs {
     ${lib.concatMapStrings (script: ''
       cp ${script} $out/scripts/${lib.escapeShellArg (baseNameOf script)}
     '') hookScripts}
+    ${lib.optionalString (hookBins != [ ]) ''
+      mkdir -p $out/bin
+      ${lib.concatMapStrings (bin: ''
+        cp ${bin} $out/bin/${lib.escapeShellArg (baseNameOf bin)}
+        chmod u+x $out/bin/${lib.escapeShellArg (baseNameOf bin)}
+      '') hookBins}
+    ''}
     ${lib.concatStrings (
       lib.mapAttrsToList (name: inputs: ''
         sed --in-place ${lib.escapeShellArg "1a PATH=${lib.makeBinPath inputs}\${PATH:+:$PATH}; export PATH"} $out/scripts/${lib.escapeShellArg name}
