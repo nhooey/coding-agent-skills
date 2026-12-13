@@ -278,10 +278,6 @@
                 ./skills/coding-agent-workflows/scripts/memory_write_reminder.py
                 ./skills/coding-agent-browser-workflows/scripts/browser-check-hook.sh
                 ./skills/coding-agent-browser-workflows/scripts/browser_check_hook.py
-                ./skills/coding-agent-kanban-turn-responses/scripts/reply-lint-hook.sh
-                ./skills/coding-agent-kanban-turn-responses/scripts/reply_lint_hook.py
-                ./skills/coding-agent-kanban-turn-responses/scripts/lint_reply.py
-                ./skills/coding-agent-kanban-turn-responses/scripts/reply_turns.py
               ];
             };
           };
@@ -359,14 +355,8 @@
               "*.yaml"
               "*.yml"
             ];
-            # prettier trims trailing spaces even inside fenced code blocks,
-            # and the kanban skill's examples need them: each list header there
-            # ends in 2 spaces, the hard break the skill itself requires. Its
-            # README's example has the same headers. The headless runner's
-            # unreadable outcome fixture is not JSON on purpose.
+            # The headless runner's unreadable outcome fixture is not JSON on purpose.
             settings.formatter.prettier.excludes = [
-              "skills/coding-agent-kanban-turn-responses/examples.md"
-              "skills/coding-agent-kanban-turn-responses/README.md"
               "tests/coding-agent-workflows/fixtures/night/eps.outcome.json"
             ];
           };

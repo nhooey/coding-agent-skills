@@ -15,7 +15,6 @@ Skills for the shape of an agent's output in isolation, such as a session recap,
 | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`coding-agent-workflows`](skills/coding-agent-workflows/SKILL.md)                                           | Umbrella router for core coding-agent workflows: subagent delegation with coordinators and worktrees, headless multi-checkout runs, interactive `cmux`/`tmux` sessions with `agentelegraph`, scratchpad and tool-call hygiene, existing libraries, structured questions, feedback routing, skill references, session build limits, VPN-blocked domains, and plugin authoring. |
 | [`coding-agent-browser-workflows`](skills/coding-agent-browser-workflows/SKILL.md)                           | Umbrella router for browser-driven workflows: verifying the preferred browser app and window before automation (`which_browser.py`), drafting outbound messages unsent in browser forms, and reconciling Google Chrome `Review` tab groups via `declarative-tab-groups` without stealing focus.                                                                               |
-| [`coding-agent-kanban-turn-responses`](skills/coding-agent-kanban-turn-responses/SKILL.md)                   | Shapes every response as one-line emoji progress updates between tool calls and ordered Done/Pending/Waiting/Answers/Authorizations/Review/Todo/Decide lists with 📌 roll-ups, `open`/`reassess`/`Expand` commands, and reply linting.                                                                                                                                        |
 | [`coding-agent-orchestrating-multi-repo-plans`](skills/coding-agent-orchestrating-multi-repo-plans/SKILL.md) | Orchestrates multi-repository declarative plan graphs across live interactive `cmux` sessions over `agentelegraph`, covering target-repo readiness checks, `plans ready` wave planning, peer discovery, reactive dispatch, and advancing waves across human merge gates.                                                                                                      |
 
 ## Install
@@ -42,7 +41,6 @@ Package outputs:
 
 - `agent-skills-nhooey-coding-agent-all` — the aggregate of every skill (also `default`)
 - `agent-skill-nhooey-coding-agent-browser-workflows`
-- `agent-skill-nhooey-coding-agent-kanban-turn-responses`
 - `agent-skill-nhooey-coding-agent-orchestrating-multi-repo-plans`
 - `agent-skill-nhooey-coding-agent-workflows`
 - `hooks-plugin` — the hooks plugin, below
@@ -58,7 +56,6 @@ A plugin hook runs in every session and subagent, whether or not the skill is lo
   - the PreToolUse (`Bash|run_command|Read|read_file`) hook `tool-call-guard.sh`, with its helper `tool_call_guard.py`, from [`coding-agent-workflows`](skills/coding-agent-workflows/references/scratchpad-and-tool-calls.md)
   - the PreToolUse (`Write|Edit`) hook `memory-write-reminder.sh`, with its helper `memory_write_reminder.py`, from [`coding-agent-workflows`](skills/coding-agent-workflows/references/feedback-routing.md)
   - the PreToolUse (`mcp__claude-in-chrome__.*`) and PostToolUse (`Bash`, `select_browser`, `switch_browser`) hook `browser-check-hook.sh`, with its helper `browser_check_hook.py`, from [`coding-agent-browser-workflows`](skills/coding-agent-browser-workflows/references/browser-selection.md)
-  - the Stop hook `reply-lint-hook.sh`, with its helpers `reply_lint_hook.py`, `lint_reply.py` and `reply_turns.py`, from [`coding-agent-kanban-turn-responses`](skills/coding-agent-kanban-turn-responses/SKILL.md)
 - **Layout:** [`plugin/`](plugin/) holds `.claude-plugin/plugin.json` and `hooks/hooks.json`.
   It isn't the repository root, so the plugin doesn't load `skills/` a second time under a namespaced name.
 - **The package:** `nix build .#hooks-plugin` copies `plugin/` and adds each hook script from its skill's `scripts/` to the plugin's `scripts/`.
@@ -70,7 +67,7 @@ A plugin hook runs in every session and subagent, whether or not the skill is lo
 - **A setting for blocking hooks:** a hook that can deny or block reads a setting that turns it down to a reminder or off, since a plugin enabled in managed settings can't be disabled in a session.
   The setting lives in the skill's preferences file, as [`coding-agent-workflows`](skills/coding-agent-workflows/references/skill-references.md) describes: `.agents/skills/<skill>.preferences.md` in the project (`$CLAUDE_PROJECT_DIR`), overriding `~/.agents/skills/<skill>.preferences.md`.
   The skill documents the setting's line.
-  `session-build-limits.sh` only adds to the environment and `memory-write-reminder.sh` only adds context, so they have none; `scratchpad-guard.sh` reads `Scratchpad guard: deny | remind | off`, `browser-check-hook.sh` reads `Browser check: deny | remind | off` and `reply-lint-hook.sh` reads `Reply lint: block | remind | off` (each at `remind` unless set); `tool-call-guard.sh` reads `Tool call guard: deny | remind | off` (at `deny` unless set).
+  `session-build-limits.sh` only adds to the environment and `memory-write-reminder.sh` only adds context, so they have none; `scratchpad-guard.sh` reads `Scratchpad guard: deny | remind | off` and `browser-check-hook.sh` reads `Browser check: deny | remind | off` (each at `remind` unless set); `tool-call-guard.sh` reads `Tool call guard: deny | remind | off` (at `deny` unless set).
 - **The browser check hook:** `browser-check-hook.sh` catches, once, a session's first Claude in Chrome call that acts on a page (`navigate`, `computer`, `form_input`, `javascript_tool`, `file_upload`, `tabs_create_mcp`) before `which_browser.py` has run with a marker, or after `select_browser` or `switch_browser`.
   The finding tools, `list_connected_browsers`, `tabs_context_mcp`, `select_browser` and `switch_browser`, always pass, and a check is good for an hour.
   A run of `which_browser.py` with `--list`, `resolve` or `wake` isn't a check.
