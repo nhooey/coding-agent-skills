@@ -53,7 +53,7 @@ Before dispatching a wave, verify every repository the wave touches:
 
 - **Synced default branch:** fetch `origin` and confirm the default branch matches upstream before branching new worktrees.
 - **Clean checkout or isolated worktree:** confirm edits will not collide with uncommitted local work.
-- **Current project skills:** check that each repository's `skills-devshell` or project skills are up to date so workers do not run against stale rules or hooks.
+- **Current project skills:** check that each repository's project skills (`.agents/skills.yaml`) are up to date so workers do not run against stale rules or hooks.
 
 ### Step 1 — Wave planning
 
