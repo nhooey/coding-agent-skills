@@ -59,7 +59,6 @@ If it isn't in your listing, tell the user which skill is missing and ask whethe
 
 - `agentelegraph`: register, discover, send, and receive durable peer messages across live interactive coding-agent sessions.
 - `coding-agent-browser-workflows`: browser selection, outbound browser drafting, and Chrome review queues.
-- `coding-agent-kanban-turn-responses`: kanban turn-response formatting and `open`, `reassess`, and `Expand` commands.
 - `coding-agent-usage-line-report-eta`: running ETA reports for tasks longer than a minute.
 - `design-hygiene`: structural code-level DRY (single source of truth, data over control flow, shipped defaults, and preparatory refactoring).
 - `shell-hygiene`: turn repeated commands into documented project tools and delete files by explicit path, never by glob.

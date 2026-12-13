@@ -46,7 +46,6 @@ Claude Code's automatic `!cat` preload lives in [`harness/claude-code.md`](harne
 When one of these applies and it's in your skill listing, load it without asking.
 If it isn't in your listing, tell the user which skill is missing and ask whether to install it from the same collection this skill came from; don't apply it from memory.
 
-- `coding-agent-kanban-turn-responses`: Review and Todo items feeding the browser review queue.
 - `coding-agent-workflows`: structured questions (`references/questions.md`) and preferences layout (`references/skill-references.md`).
 - `github-pull-requests`: PRs opened from commits, canonical linked labels, and GitHub form/Preview conventions.
 - `markdown-hygiene`: Markdown escaping and syntax in rendered browser drafts.

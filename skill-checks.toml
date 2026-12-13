@@ -2,4 +2,4 @@
 tests-name-skills = true
 
 [description]
-trigger-first = ["coding-agent-browser-workflows", "coding-agent-kanban-turn-responses", "coding-agent-orchestrating-multi-repo-plans", "coding-agent-wave-supervisor", "coding-agent-workflows"]
+trigger-first = ["coding-agent-browser-workflows", "coding-agent-orchestrating-multi-repo-plans", "coding-agent-wave-supervisor", "coding-agent-workflows"]

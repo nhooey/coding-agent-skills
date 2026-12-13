@@ -22,7 +22,5 @@
     "Library/Application Support/AddressBook",
     "Library/Application Support/CallHistoryDB"
   ],
-  "absolute": [
-    "/Volumes"
-  ]
+  "absolute": ["/Volumes"]
 }

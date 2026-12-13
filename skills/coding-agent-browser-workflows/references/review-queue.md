@@ -13,7 +13,7 @@ _Reconcile a named Google Chrome tab group (`Review` by default) to the current 
 
 ## When to reconcile
 
-Update the queue from open kanban 🔍 Review and 👉 Todo browser items and reconcile whenever an item changes (force-push, report update), settles (`:done`), is added, the review starts, or the user says "next" (mark current chunk's unfinished items `:deferred`).
+Update the queue from open browser review and todo items and reconcile whenever an item changes (force-push, report update), settles (`:done`), is added, the review starts, or the user says "next" (mark current chunk's unfinished items `:deferred`).
 
 ## Queue schema (EDN or JSON list of maps)
 
