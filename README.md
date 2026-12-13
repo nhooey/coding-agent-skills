@@ -99,18 +99,18 @@ nix fmt          # nixfmt over *.nix, prettier over *.md / *.yaml
 nix flake check  # the treefmt check, the hooks plugin's build check and every test
 ```
 
-The dev shell provides `check`, `fmt`, and `update-flake` commands plus `reap-skills` / `update-skills-devshell`, and this repository's own tool, `skills-dev`: `skills-dev test` runs every test outside the sandbox, the same set as `nix flake check`'s `python-tests` and `shell-tests` checks: pytest over the Python tests under [`tests/`](tests/) and [`scripts/`](scripts/), and bash over the shell tests.
+The dev shell provides `check`, `fmt`, and `update-flake` commands, and this repository's own tool, `skills-dev`: `skills-dev test` runs every test outside the sandbox, the same set as `nix flake check`'s `python-tests` and `shell-tests` checks: pytest over the Python tests under [`tests/`](tests/) and [`scripts/`](scripts/), and bash over the shell tests.
 `skills-dev test python` or `skills-dev test shell` runs one language's, and `skills-dev test <skill> ...` the named skills' tests under `tests/`.
 `skills-dev mods check` validates, type-checks and tests the Claude Code mods under [`plugins/`](plugins/), and `skills-dev mods try` starts Claude Code with one mod loaded.
 `mods check` runs outside `nix flake check` because it needs `claude` itself and the API types its running build writes.
-The dev shell's own skills (agent-skills-nixpkgs' `skill-collections` combination, with no additions) live in the runtime [`skills-devshell/`](skills-devshell/) sub-flake and are invoked at run time, so the root flake stays a leaf with zero skill inputs in its lock.
+The repository's own skills are declared in [`.agents/skills.yaml`](.agents/skills.yaml) (the `skill-collections` family) and reconciled by direnv.
 
 ## Layout
 
 ```
 skills/                  one directory per skill (SKILL.md + per-skill flake.nix)
 tests/                   each skill's tests in tests/<skill>/
-skills-devshell/         runtime sub-flake supplying the dev shell's own skills
+.agents/skills.yaml      project-scope skill family manifest
 scripts/                 `skills-dev mods` and its tests
 plugins/                 Claude Code mods, checked by `skills-dev mods check`
 plugin/                  the hooks plugin's manifest and hooks.json; scripts come from skills/

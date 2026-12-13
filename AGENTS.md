@@ -7,7 +7,7 @@ Each skill is a directory under `skills/` with a `SKILL.md` and a `flake.nix`; t
 ## Build and test
 
 ```bash
-nix develop      # the dev shell; installs the project's skills into .agents/skills/
+nix develop      # enter the dev shell; run `menu` to list commands
 nix fmt          # nixfmt over *.nix, prettier over *.md and *.yaml
 nix flake check  # formatting, the hooks plugin's build and every test
 ```
