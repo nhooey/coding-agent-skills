@@ -14,18 +14,13 @@
         nixpkgs.follows = "nixpkgs";
         systems.follows = "systems";
         flake-parts.follows = "flake-parts";
-        treefmt-nix.follows = "treefmt-nix";
-        agent-skills-nix.follows = "agent-skills-nix";
       };
     };
     # `agent-skills-nix` is the builder library, not a skill — it turns skill
     # directories into installable flakes and aggregates them.
     agent-skills-nix = {
       url = "github:nhooey/agent-skills-nix";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-        treefmt-nix.follows = "treefmt-nix";
-      };
+      inputs.nixpkgs.follows = "nixpkgs";
     };
     crane.url = "github:ipetkov/crane";
     devshell = {
@@ -61,7 +56,7 @@
     }@inputs:
     let
       # The skills this repo outputs: every skill under ./skills built into
-      # per-skill packages plus the base install/preview apps.
+      # per-skill packages.
       base = agent-skills-nix.lib.mkAllSkillsFlake {
         inherit nixpkgs;
         source = import ./source.nix;
@@ -316,8 +311,6 @@
             pname = "coding-agent-skills-hooks";
             version = "0.1.0";
           };
-
-          apps = base.apps.${system};
 
           # Every test: pytest over the Python tests under tests/ and scripts/,
           # the dev tools' own tests among them, and bash over each shell test.
