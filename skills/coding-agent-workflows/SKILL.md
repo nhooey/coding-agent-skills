@@ -1,6 +1,6 @@
 ---
 name: coding-agent-workflows
-description: Load for subagents, headless/cmux/tmux, tool/scratchpad hygiene (cd &&, BypassSandbox, standalone commands), existing tools, questions, feedback, build limits, VPN blocks, skills/plugins.
+description: Load when delegating subagents, running headless/cmux sessions, shaping shell calls, or routing feedback; not for git or browsers.
 ---
 
 # Coding-agent workflows
@@ -44,7 +44,13 @@ For step-by-step examples and checklists (tool-call rewrites, fork vs new-agent 
 
 - **Blocked-command opening:** every subagent brief and fork prompt opens verbatim with the blocked-command sentences in [`references/subagent-delegation.md`](references/subagent-delegation.md#every-brief).
 - **Edits through file tools:** change files with the runtime's edit/write tools, never a generated script or shell rewrite, and never `source` a generated file.
-- **Worktree isolation:** parallel implementers and headless runs work in dedicated git worktrees, verify `pwd` and `git branch --show-current` before editing, and release them with `worktrees release` rather than removing them manually.
+- **Prefix-matchable shell calls:** invoke bare binaries on `PATH` with directory flags (`git -C`, `nix flake check path:<dir>`) instead of `cd &&` chains, shell `for` loops, or inline `PATH=` overrides, and trim output with tool flags (`--jq`, `--max-count`) rather than pipe chains.
+- **Sibling worktrees:** run parallel implementers and headless sessions in dedicated sibling `<repo>.worktrees/<slug>` worktrees, verify `pwd` and `git branch --show-current` before editing, and release them with `worktrees release` rather than removing them manually.
+- **Bounded builds and Nix:** never pass `--cores 0` to Nix; split parallel same-repo PR verification into fast per-branch checks plus one coordinated heavy build, and preserve `session-build-limits` worker caps.
+- **Search before building:** check existing repo tools, built-ins, `nixpkgs`, and upstream libraries before writing non-trivial custom code, and list rejected alternatives in the commit message.
+- **Structured questions:** route user decisions and confirmations through the harness's structured-question tool (leading multi-select options with `All`, then `None`) rather than waiting on free-text replies.
+- **Route feedback to its owning layer:** propose edits to preferences, config, hooks, skills, or `AGENTS.md` instead of saving standing rules to memory, and never edit silently.
+- **VPN blocks and CAPTCHAs:** never modify VPN settings, bypass CAPTCHAs, or loop retries; inspect routing, report the block, and suggest split-tunnel exclusion or VPN connection.
 - **Running ETA format:** tasks over a minute report `⛳ skills/coding-agent-usage-line-report-eta: ETA <duration>` (for example `4m`) for `agentree-statusline`.
 
 ## Preferences
