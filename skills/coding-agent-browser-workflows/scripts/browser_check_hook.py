@@ -46,7 +46,7 @@ import time
 
 SKILL = "coding-agent-browser-selection"
 DEFAULT_SETTING = "remind"
-SETTING_LINE = re.compile(r"^\W*browser check\W*(deny|remind|off)\W*$", re.IGNORECASE | re.MULTILINE)
+SETTING_LINE = re.compile(r"^\W*browser check\W*(block|deny|remind|off)\W*$", re.IGNORECASE | re.MULTILINE)
 SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 LIFETIME = 3600.0
 
@@ -84,9 +84,14 @@ Outcome = collections.namedtuple("Outcome", ("output", "record"))
 # The choice
 
 
+def normalize_mode(raw: str) -> str:
+    lower = raw.lower()
+    return "block" if lower == "deny" else lower
+
+
 def setting_from(texts: tuple) -> str:
     """The setting in the last of the preferences texts that has one, or the default."""
-    found = [matches[-1].lower() for matches in (SETTING_LINE.findall(text) for text in texts) if matches]
+    found = [normalize_mode(matches[-1]) for matches in (SETTING_LINE.findall(text) for text in texts) if matches]
     return found[-1] if found else DEFAULT_SETTING
 
 
@@ -112,7 +117,7 @@ def is_check_run(command: object) -> bool:
 
 
 def caught(setting: str, counted: bool) -> dict:
-    deny = setting == "deny" and counted
+    deny = normalize_mode(setting) == "block" and counted
     decision = (
         {"permissionDecision": "deny", "permissionDecisionReason": DENIAL}
         if deny
@@ -129,9 +134,13 @@ def decide(event: dict, setting: str, record: Record, now: float, counted: bool 
     name = event.get("hook_event_name")
     tool = event.get("tool_name")
     tool_input = event.get("tool_input")
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    command = (
+        (tool_input.get("command") or tool_input.get("CommandLine"))
+        if isinstance(tool_input, dict)
+        else None
+    )
     browser = browser_tool(tool)
-    if name == "PostToolUse" and tool == "Bash" and is_check_run(command):
+    if name == "PostToolUse" and tool in ("Bash", "run_command") and is_check_run(command):
         return Outcome(None, Record(checked=now))
     if name == "PostToolUse" and browser in SWITCHING:
         return Outcome(None, Record())

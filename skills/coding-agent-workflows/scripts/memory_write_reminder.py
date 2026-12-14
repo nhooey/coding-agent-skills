@@ -25,7 +25,7 @@ from pathlib import Path, PurePosixPath
 from typing import Optional
 
 SKILL = "coding-agent-route-feedback-to-skills-over-memory"
-TOOLS = frozenset({"Write", "Edit"})
+TOOLS = frozenset({"Write", "Edit", "write_file", "edit_file"})
 SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 REMINDER = (
     "If this records how to work (a correction, a standing rule, a tool gotcha), "
@@ -52,12 +52,17 @@ def is_memory_file(path: str, home: str, config_dir: str) -> bool:
 
 
 def written_path(event: object) -> Optional[str]:
-    """The `file_path` of a Write or Edit event, if it is one."""
+    """The `file_path` or `Path` of a Write/Edit/write_file/edit_file event, if it is one."""
     if not isinstance(event, dict) or event.get("tool_name") not in TOOLS:
         return None
     tool_input = event.get("tool_input")
-    path = tool_input.get("file_path") if isinstance(tool_input, dict) else None
-    return path if isinstance(path, str) and path else None
+    if not isinstance(tool_input, dict):
+        return None
+    for key in ("file_path", "Path", "path"):
+        path = tool_input.get(key)
+        if isinstance(path, str) and path:
+            return path
+    return None
 
 
 def decide(event: object, home: str, config_dir: str, reminded: bool) -> Optional[dict]:
@@ -73,7 +78,7 @@ def decide(event: object, home: str, config_dir: str, reminded: bool) -> Optiona
 
 def marker_path(event: object) -> Optional[Path]:
     data = os.environ.get("CLAUDE_PLUGIN_DATA")
-    session = event.get("session_id") if isinstance(event, dict) else None
+    session = (event.get("session_id") or event.get("conversation_id")) if isinstance(event, dict) else None
     if not data or not isinstance(session, str) or not SESSION_ID.match(session):
         return None
     return Path(data) / "memory-write-reminder" / session

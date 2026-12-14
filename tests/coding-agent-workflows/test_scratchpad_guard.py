@@ -331,10 +331,23 @@ class Setting(unittest.TestCase):
 
     def test_the_project_overrides_the_user(self):
         self.assertEqual(guard.setting_from(("Scratchpad guard: deny\n", "Scratchpad guard: off\n")), "off")
-        self.assertEqual(guard.setting_from(("Scratchpad guard: deny\n", "")), "deny")
+        self.assertEqual(guard.setting_from(("Scratchpad guard: deny\n", "")), "block")
+        self.assertEqual(guard.setting_from(("Scratchpad guard: block\n", "")), "block")
 
     def test_a_markdown_list_item(self):
-        self.assertEqual(guard.setting_from(("- **Scratchpad guard:** Deny\n",)), "deny")
+        self.assertEqual(guard.setting_from(("- **Scratchpad guard:** Deny\n",)), "block")
+        self.assertEqual(guard.setting_from(("- **Scratchpad guard:** Block\n",)), "block")
+
+    def test_antigravity_write_and_edit_file_tools(self):
+        for tool in ("write_file", "edit_file"):
+            with self.subTest(tool=tool):
+                event = {
+                    "hook_event_name": "PreToolUse",
+                    "tool_name": tool,
+                    "tool_input": {"Path": f"{SCRATCHPAD}/helper.py"},
+                }
+                out = guard.decide(event, "block", CTX)["hookSpecificOutput"]
+                self.assertEqual(out["permissionDecision"], "deny")
 
     def test_the_documented_choices_are_not_a_setting(self):
         self.assertEqual(guard.setting_from(("Scratchpad guard: deny | remind | off\n",)), "remind")

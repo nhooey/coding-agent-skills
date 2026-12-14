@@ -42,10 +42,12 @@ GuardRunner = Callable[[str, str], tuple[int, str]]
 
 
 def resolve_mode(raw: str | None) -> str:
-    """Normalize `DIRTY_MAIN_CHECKOUT_GUARD_MODE` to `remind`, `block`, or `off`."""
+    """Normalize `DIRTY_MAIN_CHECKOUT_GUARD_MODE` to `remind`, `block`, or `off` (`deny` aliases `block`)."""
     if not raw:
         return DEFAULT_MODE
     normalized = raw.strip().lower()
+    if normalized == "deny":
+        return "block"
     return normalized if normalized in VALID_MODES else DEFAULT_MODE
 
 
@@ -66,7 +68,7 @@ def target_directory(
 ) -> str | None:
     """Determine the directory to pass to `git-worktree-manager guard --repository`."""
     hook_event = event.get("hook_event_name")
-    cwd = event.get("cwd")
+    cwd = event.get("cwd") or event.get("working_directory")
     base_dir = cwd if isinstance(cwd, str) and cwd else fallback_cwd
 
     if hook_event == "SessionStart":

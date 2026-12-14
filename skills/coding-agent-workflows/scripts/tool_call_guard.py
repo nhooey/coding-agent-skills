@@ -30,13 +30,13 @@ import sys
 from collections.abc import Mapping, Sequence
 
 SKILL = "coding-agent-workflows"
-DEFAULT_SETTING = "deny"
+DEFAULT_SETTING = "block"
 
 COMMAND_TOOLS = frozenset(("Bash", "run_command"))
 READ_TOOLS = frozenset(("Read", "read_file"))
 
 CD_CHAIN = re.compile(r"^\s*cd\s+.*&&\s*(git-marshal|git|plans|nix)\b")
-SETTING_LINE = re.compile(r"^\W*tool call guard\W*(deny|remind|off)\W*$", re.IGNORECASE | re.MULTILINE)
+SETTING_LINE = re.compile(r"^\W*tool call guard\W*(block|deny|remind|off)\W*$", re.IGNORECASE | re.MULTILINE)
 
 ANTIGRAVITY_CONFIG_REL = ".gemini/antigravity-cli"
 ALLOWED_ANTIGRAVITY_SUBDIRS = frozenset(("brain", "worktrees"))
@@ -45,9 +45,15 @@ ALLOWED_ANTIGRAVITY_SUBDIRS = frozenset(("brain", "worktrees"))
 # ---- core
 
 
+def normalize_mode(raw: str) -> str:
+    """Normalize a mode word to `block`, `remind`, or `off` (`deny` aliases `block`)."""
+    lower = raw.lower()
+    return "block" if lower == "deny" else lower
+
+
 def setting_from(texts: Sequence[str]) -> str:
     """The setting in the last of the preferences texts that has one, or the default."""
-    found = [matches[-1].lower() for matches in (SETTING_LINE.findall(text) for text in texts) if matches]
+    found = [normalize_mode(matches[-1]) for matches in (SETTING_LINE.findall(text) for text in texts) if matches]
     return found[-1] if found else DEFAULT_SETTING
 
 
@@ -135,7 +141,7 @@ def decide(event: Mapping, setting: str, home: str) -> dict | None:
         reason = protected_read_reason(tool_input, home)
     if reason is None:
         return None
-    if setting == "deny":
+    if normalize_mode(setting) == "block":
         decision = {"permissionDecision": "deny", "permissionDecisionReason": reason}
     else:
         decision = {"additionalContext": "This call goes ahead, but don't repeat it. " + reason}
