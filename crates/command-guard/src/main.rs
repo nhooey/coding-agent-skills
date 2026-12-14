@@ -657,6 +657,8 @@ fn wrap_heavy_command(command: &str, parsed: &ParsedShell) -> String {
     let stripped = command.trim();
     let is_simple = parsed.commands.len() == 1
         && parsed.commands[0].redirections.is_empty()
+        && parsed.commands[0].env.is_empty()
+        && parsed.commands[0].wrappers.is_empty()
         && parsed.heredocs.is_empty()
         && !stripped.contains('\n')
         && !stripped.contains('\r');
@@ -680,8 +682,18 @@ fn check_heavy_gate(
         return None;
     }
     let command = event.command.as_deref()?;
-    let top_cmd = parsed.commands.iter().find(|c| c.depth == 0)?;
-    if !matches_heavy_prefix(&top_cmd.words) {
+    if parsed
+        .commands
+        .iter()
+        .any(|c| c.argv0() == "resource-gate" || c.wrappers.iter().any(|w| w == "resource-gate"))
+    {
+        return None;
+    }
+    let has_heavy = parsed
+        .commands
+        .iter()
+        .any(|c| c.depth == 0 && matches_heavy_prefix(&c.words));
+    if !has_heavy {
         return None;
     }
     let mut updated = event.tool_input.clone();
@@ -1137,6 +1149,18 @@ mod tests {
             &ctx,
         );
         assert!(out_hd.response.is_none());
+
+        let out_hd_file_claude = dispatch(
+            &claude_bash("cat > /tmp/notes.md <<EOF\nrm -rf /tmp/old\nEOF"),
+            &ctx,
+        );
+        assert!(out_hd_file_claude.response.is_none());
+
+        let out_hd_file_agy = dispatch(
+            &agy_cmd("cat > /tmp/notes.md <<EOF\nrm -rf /tmp/old\nEOF"),
+            &ctx,
+        );
+        assert!(out_hd_file_agy.response.is_none());
     }
 
     #[test]
@@ -1231,6 +1255,57 @@ mod tests {
 
         let out_already = dispatch(&claude_bash("resource-gate run -- pytest"), &ctx);
         assert!(out_already.response.is_none());
+
+        // Chained `cd sub && nix build` (with tool_call_mode=remind so it is not blocked first)
+        let mut ctx_remind = default_ctx(&no_marker);
+        ctx_remind.has_resource_gate = true;
+        ctx_remind.tool_call_mode = "remind";
+        let out_cd_claude = dispatch(&claude_bash("cd sub && nix build"), &ctx_remind);
+        assert!(out_cd_claude.rewritten);
+        assert_eq!(
+            out_cd_claude.response.unwrap()["hookSpecificOutput"]["updatedInput"]["command"],
+            "resource-gate run -- bash -c 'cd sub && nix build'"
+        );
+        let out_cd_agy = dispatch(&agy_cmd("cd sub && nix build"), &ctx_remind);
+        assert!(out_cd_agy.rewritten);
+        assert_eq!(
+            out_cd_agy.response.unwrap()["hookSpecificOutput"]["updatedInput"]["CommandLine"],
+            "resource-gate run -- bash -c 'cd sub && nix build'"
+        );
+
+        // Leading env assignment and wrapper (`FOO=1 nix flake check`, `time nix build`)
+        let out_env_claude = dispatch(&claude_bash("FOO=1 nix flake check"), &ctx);
+        assert!(out_env_claude.rewritten);
+        assert_eq!(
+            out_env_claude.response.unwrap()["hookSpecificOutput"]["updatedInput"]["command"],
+            "resource-gate run -- bash -c 'FOO=1 nix flake check'"
+        );
+        let out_env_agy = dispatch(&agy_cmd("FOO=1 nix flake check"), &ctx);
+        assert!(out_env_agy.rewritten);
+        assert_eq!(
+            out_env_agy.response.unwrap()["hookSpecificOutput"]["updatedInput"]["CommandLine"],
+            "resource-gate run -- bash -c 'FOO=1 nix flake check'"
+        );
+
+        let out_time_claude = dispatch(&claude_bash("time nix build"), &ctx);
+        assert!(out_time_claude.rewritten);
+        assert_eq!(
+            out_time_claude.response.unwrap()["hookSpecificOutput"]["updatedInput"]["command"],
+            "resource-gate run -- bash -c 'time nix build'"
+        );
+        let out_time_agy = dispatch(&agy_cmd("time nix build"), &ctx);
+        assert!(out_time_agy.rewritten);
+        assert_eq!(
+            out_time_agy.response.unwrap()["hookSpecificOutput"]["updatedInput"]["CommandLine"],
+            "resource-gate run -- bash -c 'time nix build'"
+        );
+
+        // Chained command already wrapped with resource-gate must not double-wrap
+        let out_cd_already = dispatch(
+            &claude_bash("cd sub && resource-gate run -- nix build"),
+            &ctx_remind,
+        );
+        assert!(!out_cd_already.rewritten);
     }
 
     #[derive(serde::Deserialize)]

@@ -124,9 +124,11 @@ class ProtectedReadGuard(unittest.TestCase):
 
 
 class SettingsAndEdgeCases(unittest.TestCase):
-    def test_deny_is_the_default(self):
-        self.assertEqual(guard.setting_from(("", "")), "deny")
-        self.assertEqual(guard.setting_from(("- Tier: 1\n",)), "deny")
+    def test_block_is_the_default_and_deny_aliases_block(self):
+        self.assertEqual(guard.setting_from(("", "")), "block")
+        self.assertEqual(guard.setting_from(("- Tier: 1\n",)), "block")
+        self.assertEqual(guard.setting_from(("Tool call guard: block\n",)), "block")
+        self.assertEqual(guard.setting_from(("Tool call guard: deny\n",)), "block")
 
     def test_project_overrides_user(self):
         self.assertEqual(guard.setting_from(("Tool call guard: deny\n", "Tool call guard: off\n")), "off")

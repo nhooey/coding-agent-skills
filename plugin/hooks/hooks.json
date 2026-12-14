@@ -30,7 +30,7 @@
         ]
       },
       {
-        "matcher": "Write|Edit",
+        "matcher": "Write|Edit|write_file|edit_file",
         "hooks": [
           {
             "type": "command",
@@ -48,7 +48,7 @@
         ]
       },
       {
-        "matcher": "Write|Edit",
+        "matcher": "Write|Edit|write_file|edit_file",
         "hooks": [
           {
             "type": "command",
@@ -77,7 +77,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|run_command",
         "hooks": [
           {
             "type": "command",

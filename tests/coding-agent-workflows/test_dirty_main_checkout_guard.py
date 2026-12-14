@@ -44,6 +44,8 @@ class DirtyMainCheckoutGuardCoreTests(unittest.TestCase):
         self.assertEqual(guard.resolve_mode("REMIND"), "remind")
         self.assertEqual(guard.resolve_mode("block"), "block")
         self.assertEqual(guard.resolve_mode("BLOCK"), "block")
+        self.assertEqual(guard.resolve_mode("deny"), "block")
+        self.assertEqual(guard.resolve_mode("DENY"), "block")
         self.assertEqual(guard.resolve_mode("off"), "off")
 
     def test_clean_main_checkout_warns_in_remind_and_refuses_in_block(self) -> None:

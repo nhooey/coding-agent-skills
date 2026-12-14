@@ -163,9 +163,20 @@ class Choice(unittest.TestCase):
 
     def test_the_setting_is_read_from_the_last_file_that_has_one(self):
         self.assertEqual(hook.setting_from(("", "")), "remind")
-        self.assertEqual(hook.setting_from(("- Browser check: deny\n", "")), "deny")
+        self.assertEqual(hook.setting_from(("- Browser check: deny\n", "")), "block")
+        self.assertEqual(hook.setting_from(("- Browser check: block\n", "")), "block")
         self.assertEqual(hook.setting_from(("- Browser check: deny\n", "- **Browser check:** off\n")), "off")
         self.assertEqual(hook.setting_from(("- Browser check: maybe\n",)), "remind")
+
+    def test_antigravity_run_command_records_check(self):
+        event = {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "run_command",
+            "tool_input": {"CommandLine": CHECK_COMMAND},
+        }
+        outcome = hook.decide(event, "block", hook.Record(), NOW)
+        self.assertIsNone(outcome.output)
+        self.assertEqual(outcome.record, hook.Record(checked=NOW))
 
 
 @unittest.skipUnless(BASH, "needs bash")

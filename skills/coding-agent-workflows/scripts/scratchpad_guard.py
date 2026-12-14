@@ -76,7 +76,7 @@ ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 PUNCTUATION = frozenset("();<>|&")
 WRITE_REDIRECTS = frozenset((">", ">>", ">|", "&>", "&>>"))
 HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
-SETTING_LINE = re.compile(r"^\W*scratchpad guard\W*(deny|remind|off)\W*$", re.IGNORECASE | re.MULTILINE)
+SETTING_LINE = re.compile(r"^\W*scratchpad guard\W*(block|deny|remind|off)\W*$", re.IGNORECASE | re.MULTILINE)
 
 # Interpreters whose inline program (heredoc on stdin, or `-c`/`-e`) is read for a file write.
 INLINE_INTERPRETERS = frozenset(("python", "python3", "node", "ruby", "perl"))
@@ -185,8 +185,11 @@ def under_temp_root(path: str, ctx: Context) -> str | None:
 
 
 def file_path_findings(action: str, tool_input: Mapping, ctx: Context) -> tuple[Finding, ...]:
-    path = tool_input.get("file_path")
-    found = loose_program(path, ctx) if isinstance(path, str) else None
+    path = next(
+        (v for k in ("file_path", "Path", "path") if isinstance((v := tool_input.get(k)), str) and v),
+        None,
+    )
+    found = loose_program(path, ctx) if path is not None else None
     return (Finding(action, found),) if found else ()
 
 
@@ -396,6 +399,8 @@ def event_inline_writes(event: Mapping, ctx: Context) -> tuple[Finding, ...]:
 MATCHERS: Mapping[str, Callable[[Mapping, Context], tuple[Finding, ...]]] = {
     "Write": write_findings,
     "Edit": edit_findings,
+    "write_file": write_findings,
+    "edit_file": edit_findings,
     "Bash": bash_findings,
 }
 
@@ -403,9 +408,14 @@ MATCHERS: Mapping[str, Callable[[Mapping, Context], tuple[Finding, ...]]] = {
 # ---- decision
 
 
+def normalize_mode(raw: str) -> str:
+    lower = raw.lower()
+    return "block" if lower == "deny" else lower
+
+
 def setting_from(texts: Sequence[str]) -> str:
     """The setting in the last of the preferences texts that has one, or the default."""
-    found = [matches[-1].lower() for matches in (SETTING_LINE.findall(text) for text in texts) if matches]
+    found = [normalize_mode(matches[-1]) for matches in (SETTING_LINE.findall(text) for text in texts) if matches]
     return found[-1] if found else DEFAULT_SETTING
 
 
@@ -418,7 +428,7 @@ def reason(findings: tuple[Finding, ...]) -> str:
 def pre_tool_use(findings: tuple[Finding, ...], setting: str) -> dict | None:
     if not findings or setting == "off":
         return None
-    if setting == "deny":
+    if normalize_mode(setting) == "block":
         decision = {"permissionDecision": "deny", "permissionDecisionReason": reason(findings)}
     else:
         decision = {"additionalContext": "This call goes ahead, but don't repeat it. " + reason(findings)}
@@ -426,10 +436,10 @@ def pre_tool_use(findings: tuple[Finding, ...], setting: str) -> dict | None:
 
 
 def inline_write_output(findings: tuple[Finding, ...], setting: str, before: int | None) -> dict | None:
-    """The reminder, or at `deny` the session's first denial; nothing after the limit. before is None when uncounted."""
+    """The reminder, or at `block` (or `deny`) the session's first denial; nothing after the limit. before is None when uncounted."""
     if not findings or setting == "off" or (before is not None and before >= INLINE_WRITE_LIMIT):
         return None
-    if setting == "deny" and before == 0:
+    if normalize_mode(setting) == "block" and before == 0:
         decision = {"permissionDecision": "deny", "permissionDecisionReason": INLINE_WRITE_DENIAL}
     else:
         decision = {"additionalContext": INLINE_WRITE_REMINDER}
