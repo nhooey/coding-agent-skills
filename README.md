@@ -105,19 +105,19 @@ The repository's own skills are declared in [`.agents/skills.yaml`](.agents/skil
 ## Layout
 
 ```
-skills/                  one directory per skill (SKILL.md + per-skill flake.nix)
+skills/                  one directory per skill (SKILL.md and optional scripts/references)
 tests/                   each skill's tests in tests/<skill>/
 .agents/skills.yaml      project-scope skill family manifest
 scripts/                 `skills-dev mods` and its tests
 plugins/                 Claude Code mods, checked by `skills-dev mods check`
 plugin/                  the hooks plugin's manifest and hooks.json; scripts come from skills/
 nix/                     the hooks plugin's builder and its check
-source.nix               the upstream owner, shared by the root and every skill flake
+source.nix               the upstream owner, imported by the root flake
 flake.nix                builds skills via agent-skills-nix; wires the dev shell + treefmt
 ```
 
 ## Authoring a skill
 
-Add a directory under `skills/<name>/` containing a `SKILL.md` and a `flake.nix` that calls `agent-skills-nix.lib.mkSkillFlake` with `source = import ../../source.nix`.
+Add a directory under `skills/<name>/` containing a `SKILL.md`.
 The root flake's `mkAllSkillsFlake` picks up every directory under `skills/` automatically, so no central registry edit is needed.
 Run `nix fmt` and `nix flake check` before committing.

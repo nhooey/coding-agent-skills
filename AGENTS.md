@@ -1,7 +1,7 @@
 # coding-agent-skills
 
 A marketplace of coding-agent skills, packaged as a Nix flake.
-Each skill is a directory under `skills/` with a `SKILL.md` and a `flake.nix`; the root flake builds them all through agent-skills-nix.
+Each skill is a directory under `skills/` with a `SKILL.md`; the root flake builds them all through agent-skills-nix.
 `plugins/` holds Claude Code mods.
 
 ## Build and test
