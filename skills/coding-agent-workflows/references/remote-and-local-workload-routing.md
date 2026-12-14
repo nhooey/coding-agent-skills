@@ -20,6 +20,7 @@ Bootstrap Determinate Nix in about 15 seconds via `nhooey/remote-agent-nix-boots
 - **GitHub flake fetches:** provide an `api.github.com` Network secret so `github:` flake inputs fetch reliably without hitting unauthenticated rate limits or blocked endpoints.
 - **Binary caching:** configure a Cachix binary cache so Rust and Nix checks reuse prebuilt store paths instead of compiling heavy dependencies from source on constrained remote vCPUs and RAM.
 - **Right-sized checks:** prefer pure Nix evaluations, unit tests, `bats` and Python suites, documentation or plan drafting, code review, and cached `x86_64-linux` checks; send heavy uncached native builds to a dedicated build host.
+- **Repeatable TUI setup:** automate `/credentials` pre-fill (leaving masked secret paste to the user) and `/projects` Setup Script updates via a detached `tmux` session (see [`../harness/antigravity.md`](../harness/antigravity.md#automating-remote-agent-setup-in-tmux)).
 
 ## Local headless and ACP orchestration
 
