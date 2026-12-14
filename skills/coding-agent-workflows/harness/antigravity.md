@@ -73,14 +73,20 @@ Use a detached `tmux` session to configure a clean `agy --remote-agent` environm
 1. Send `/credentials` + `Enter`, then `Enter` on `+ Add credential...` to open `Cloud Credentials › New`.
 2. Fill every non-secret field with `tmux send-keys` and verify each transition with `tmux capture-pane -p`:
 
-   | Field           | Value / action                                                                                                                |
-   | --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-   | `Type`          | `HTTP secret (host-scoped)` (default)                                                                                         |
-   | `Scope`         | Toggle `Left`/`Right` to `Global (all projects)`                                                                              |
-   | `Label`         | `<Service>: <user>: <credential-name>` matching the upstream token name in the service                                        |
-   | `Env var`       | Target variable such as `CACHIX_AUTH_TOKEN` or `GITHUB_TOKEN` (Antigravity injects a non-secret proxy placeholder at runtime) |
-   | `Allowed hosts` | Comma-separated hostnames such as `cachix.org, app.cachix.org` or `api.github.com`                                            |
-   | `Delivery`      | `bearer`                                                                                                                      |
+   | Field           | GitHub (Nix)                                                                    | Cachix                                                                    |
+   | --------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+   | `Type`          | `HTTP secret (host-scoped)`                                                     | `HTTP secret (host-scoped)`                                               |
+   | `Scope`         | `Global (all projects)` (toggle `Left`/`Right`)                                 | `Global (all projects)` (toggle `Left`/`Right`)                           |
+   | `Label`         | `GitHub: <user>: <token-name> (Nix)` (matching the upstream service token name) | `Cachix: <user>: <token-name>` (matching the upstream service token name) |
+   | `Env var`       | `NIX_GITHUB_TOKEN`                                                              | `CACHIX_AUTH_TOKEN`                                                       |
+   | `Allowed hosts` | `api.github.com`                                                                | `cachix.org, app.cachix.org`                                              |
+   | `Delivery`      | `header`                                                                        | `bearer`                                                                  |
+   | `Header name`   | `Authorization`                                                                 | `—`                                                                       |
+   | `Header prefix` | `token`                                                                         | `—`                                                                       |
+
+   Antigravity injects a non-secret proxy placeholder into each `Env var` at runtime and swaps it on outbound requests to `Allowed hosts`.
+   For GitHub, `Delivery: header` with `Header name: Authorization` and `Header prefix: token` matches Nix's `github:` fetcher header (`Authorization: token <placeholder>`), whereas `Delivery: bearer` only swaps `Authorization: Bearer`.
+   One `token`-prefix credential therefore authenticates Nix `github:` flake fetches at 5,000 req/hr without needing a separate `Bearer` GitHub credential, while Cachix stays on `Delivery: bearer` with `Env var: CACHIX_AUTH_TOKEN` and `Allowed hosts: cachix.org, app.cachix.org`.
 
 3. Move focus to `Secret: Paste secret (masked)` and stop.
 4. Ask the user to attach with `tmux attach -t agy-remote-setup`, paste the secret from their secret manager or SecretSpec, press `ctrl+s` to save, and detach.
