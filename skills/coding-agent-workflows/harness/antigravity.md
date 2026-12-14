@@ -32,9 +32,11 @@ Inspect declarative configuration in MyNixOS sources instead.
   "$(cat prompt.md)")
 ```
 
+- Headless `agy -p` / `agy --print` auto-denies unapproved `Ask` tools rather than hanging; configure explicit `permissions.allow` rules, `--mode auto`, or `--dangerously-skip-permissions`.
 - `--mode` accepts `accept-edits`, `auto`, or `plan`; use `--dangerously-skip-permissions` only when all tool calls must auto-approve, and `--sandbox` to keep terminal restrictions on.
 - `--output-format` accepts `text`, `json`, or `stream-json`; pair with `--json-schema <schema-or-file>` for structured final output.
 - Configure `--model`, `--effort`, `--add-dir`, `--continue`, or `--resume <id>`, and leave `--disable-slash-commands` unset so project skills load.
+- Use `agy acp` for structured JSON-RPC orchestration and `agy --remote-agent` for remote `x86_64-linux` runs (see [`../references/remote-and-local-workload-routing.md`](../references/remote-and-local-workload-routing.md)).
 
 ## Interactive sessions
 
