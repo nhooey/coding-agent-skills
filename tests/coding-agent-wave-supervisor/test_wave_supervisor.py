@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -240,6 +242,33 @@ class PolicyTableTests(unittest.TestCase):
             ("resource-gate", "cap", "--reset"),
         )
 
+    def test_wrap_with_timeout_defaults_to_kill_after_30s(self) -> None:
+        self.assertEqual(
+            ws.wrap_with_timeout(("resource-gate", "cap", "--reset"), limit_seconds=30.0),
+            ("timeout", "--kill-after=30s", "30s", "resource-gate", "cap", "--reset"),
+        )
+
+    def test_subprocess_action_result_distinguishes_timeout_from_failure(self) -> None:
+        action = ws.CapAction(heavy_slots=1, jobserver_tokens=2)
+        ok = ws.subprocess_action_result(action, 0, limit_seconds=30.0)
+        self.assertEqual((ok["ok"], ok["status"], ok["timed_out"]), (True, "ok", False))
+
+        failed = ws.subprocess_action_result(action, 2, limit_seconds=30.0, stderr="cap failed\n")
+        self.assertEqual((failed["ok"], failed["status"], failed["timed_out"], failed["returncode"]), (False, "failed", False, 2))
+        self.assertEqual(failed["error"], "cap failed")
+
+        term = ws.subprocess_action_result(action, 124, limit_seconds=30.0)
+        self.assertEqual(
+            (term["ok"], term["status"], term["timed_out"], term["returncode"], term["timeout_signal"]),
+            (False, "timed_out", True, 124, "SIGTERM"),
+        )
+
+        killed = ws.subprocess_action_result(action, 137, limit_seconds=30.0)
+        self.assertEqual(
+            (killed["ok"], killed["status"], killed["timed_out"], killed["returncode"], killed["timeout_signal"]),
+            (False, "timed_out", True, 137, "SIGKILL"),
+        )
+
 
 class WaveSupervisorCliTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -277,6 +306,14 @@ class WaveSupervisorCliTests(unittest.TestCase):
         self.assertIsNone(payload["escalation"])
         self.assertEqual(payload["actions"], [{"kind": "cap", "heavy_slots": 1, "jobserver_tokens": 2, "reset": False}])
 
+    def _write_fake_bin(self, name: str, body: str) -> pathlib.Path:
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        path = bin_dir / name
+        path.write_text(body, encoding="utf-8")
+        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        return bin_dir
+
     def test_dry_run_exits_10_on_escalation(self) -> None:
         self.status_file.write_text(
             json.dumps({"load_1m": 4.0, "cpu_count": 8, "thermal_level": 3, "heavy_slots": 2, "jobserver_tokens": 4}),
@@ -291,6 +328,105 @@ class WaveSupervisorCliTests(unittest.TestCase):
         self.assertEqual((done.returncode, done.stderr), (10, ""))
         payload = json.loads(done.stdout)
         self.assertEqual(payload["escalation"]["code"], "thermal-critical")
+
+    def test_hung_resource_gate_action_terminates_with_timeout_124(self) -> None:
+        self.status_file.write_text(
+            json.dumps({"load_1m": 12.0, "cpu_count": 8, "memory_pressure": 2, "heavy_slots": 2, "jobserver_tokens": 4}),
+            encoding="utf-8",
+        )
+        bin_dir = self._write_fake_bin("resource-gate", "#!/bin/sh\nsleep 60\n")
+        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
+        done = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--status-file",
+                str(self.status_file),
+                "--runs-dir",
+                str(self.runs_dir.parent),
+                "--step-timeout",
+                "0.2",
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0)
+        payload = json.loads(done.stdout)
+        executed = payload["executed"][0]
+        self.assertEqual(
+            (executed["ok"], executed["status"], executed["timed_out"], executed["returncode"], executed["timeout_signal"]),
+            (False, "timed_out", True, 124, "SIGTERM"),
+        )
+        self.assertIn("timed out after 0.2s (SIGTERM, exit 124)", done.stderr)
+
+    def test_sigterm_ignoring_resource_gate_action_killed_with_137(self) -> None:
+        self.status_file.write_text(
+            json.dumps({"load_1m": 12.0, "cpu_count": 8, "memory_pressure": 2, "heavy_slots": 2, "jobserver_tokens": 4}),
+            encoding="utf-8",
+        )
+        bin_dir = self._write_fake_bin(
+            "resource-gate",
+            f"#!{sys.executable}\nimport signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\ntime.sleep(60)\n",
+        )
+        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
+        done = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--status-file",
+                str(self.status_file),
+                "--runs-dir",
+                str(self.runs_dir.parent),
+                "--step-timeout",
+                "0.8",
+                "--timeout-kill-after",
+                "0.1",
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0)
+        payload = json.loads(done.stdout)
+        executed = payload["executed"][0]
+        self.assertEqual(
+            (executed["ok"], executed["status"], executed["timed_out"], executed["returncode"], executed["timeout_signal"]),
+            (False, "timed_out", True, 137, "SIGKILL"),
+        )
+        self.assertIn("timed out after 0.8s (SIGKILL, exit 137)", done.stderr)
+
+    def test_normal_nonzero_resource_gate_action_reports_failed_not_timed_out(self) -> None:
+        self.status_file.write_text(
+            json.dumps({"load_1m": 12.0, "cpu_count": 8, "memory_pressure": 2, "heavy_slots": 2, "jobserver_tokens": 4}),
+            encoding="utf-8",
+        )
+        bin_dir = self._write_fake_bin("resource-gate", "#!/bin/sh\necho 'boom' >&2\nexit 2\n")
+        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
+        done = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--status-file",
+                str(self.status_file),
+                "--runs-dir",
+                str(self.runs_dir.parent),
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        payload = json.loads(done.stdout)
+        executed = payload["executed"][0]
+        self.assertEqual(
+            (executed["ok"], executed["status"], executed["timed_out"], executed["returncode"]),
+            (False, "failed", False, 2),
+        )
+        self.assertEqual(executed["error"], "boom")
 
 
 if __name__ == "__main__":

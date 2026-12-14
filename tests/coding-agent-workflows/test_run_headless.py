@@ -91,6 +91,10 @@ FAKE_CLAUDE = textwrap.dedent(
     if mode == "hang":
         import time
         time.sleep(60)
+    if mode == "hang-term":
+        import signal, time
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        time.sleep(60)
     done_text = ("opened https://github.com/nhooey/example/pull/42"
                  if mode == "commit-pr" else "done in " + os.getcwd())
     print(json.dumps({{"type": "result", "is_error": False, "result": done_text,
@@ -297,6 +301,21 @@ class Pieces(unittest.TestCase):
         self.assertTrue(run_headless.is_usage_limit("Claude usage limit reached; resets at 5pm"))
         self.assertTrue(run_headless.is_usage_limit("", "API Error: 429"))
         self.assertFalse(run_headless.is_usage_limit("tests failed", "exit 1"))
+
+    def test_wrap_with_timeout_defaults_to_kill_after_30s(self):
+        self.assertEqual(
+            run_headless.wrap_with_timeout(["claude", "-p", "hi"], limit_seconds=1800),
+            ["timeout", "--kill-after=30s", "1800s", "claude", "-p", "hi"],
+        )
+
+    def test_timeout_exit_codes_are_distinct_from_normal_failures(self):
+        self.assertTrue(run_headless.is_timeout_exit(124))
+        self.assertTrue(run_headless.is_timeout_exit(137))
+        self.assertFalse(run_headless.is_timeout_exit(1))
+        self.assertFalse(run_headless.is_timeout_exit(0))
+        self.assertEqual(run_headless.timeout_signal_name(124), "SIGTERM")
+        self.assertEqual(run_headless.timeout_signal_name(137), "SIGKILL")
+        self.assertIsNone(run_headless.timeout_signal_name(1))
 
 
 ETA = "⛳ skills/coding-agent-usage-line-report-eta: ETA"
@@ -1328,10 +1347,36 @@ class Runs(unittest.TestCase):
         self.assertIn(str(self.alpha), outcome["cleanup"])
 
     def test_the_lock_is_released_when_the_session_times_out(self):
-        code, out = self.run_one(self.alpha, "--timeout", "0.05", mode="hang")
-        self.assertEqual((code, json.loads(out)["result"]), (1, "timed out after 0.05 min"))
+        code, out = self.run_one(self.alpha, "--timeout", "0.01", mode="hang")
+        outcome = json.loads(out)
+        self.assertEqual(
+            (code, outcome["status"], outcome["code"], outcome["result"]),
+            (124, "timed_out", 124, "timed out after 0.6s (SIGTERM, exit 124)"),
+        )
+        self.assertEqual(self.status("alpha")["state"], "timed_out")
+        self.assertIn("timed_out alpha:", self.stderr)
         self.assertTrue(self.session_lock().startswith("headless t1 pid "))
         self.assertIsNone(lock_of_worktree(run_headless.worktree_path(self.alpha, "t1")))
+
+    def test_sigterm_ignoring_session_is_killed_by_timeout_kill_after_with_137(self):
+        code, out = self.run_one(
+            self.alpha, "--timeout", "0.015", "--timeout-kill-after", "0.1", mode="hang-term"
+        )
+        outcome = json.loads(out)
+        self.assertEqual(
+            (code, outcome["status"], outcome["code"], outcome["result"]),
+            (137, "timed_out", 137, "timed out after 0.9s (SIGKILL, exit 137)"),
+        )
+        self.assertEqual(self.status("alpha")["state"], "timed_out")
+        self.assertIn("timed_out alpha:", self.stderr)
+        self.assertIsNone(lock_of_worktree(run_headless.worktree_path(self.alpha, "t1")))
+
+    def test_run_program_terminates_hung_helper_via_timeout(self):
+        hung = Path(self.tmp.name) / "hung-helper"
+        hung.write_text("#!/bin/sh\nsleep 60\n")
+        hung.chmod(0o755)
+        code, out, err = run_headless.run_program(str(hung), (), self.alpha, timeout_seconds=0.1)
+        self.assertEqual((code, out, err), (124, "", "timed out after 0.1s (SIGTERM, exit 124)"))
 
     def test_a_session_that_cannot_start_is_failed_and_its_lock_released(self):
         # An argument past every system's limit, so no `claude` on the PATH can start.
@@ -1345,7 +1390,7 @@ class Runs(unittest.TestCase):
         real = subprocess.run
 
         def interrupted(cmd, *args, **kwargs):
-            if cmd[0] == "claude":
+            if "claude" in cmd:
                 raise KeyboardInterrupt
             return real(cmd, *args, **kwargs)
 

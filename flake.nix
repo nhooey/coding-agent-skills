@@ -156,6 +156,7 @@
               testPython
               pkgs.bash
               pkgs.bats
+              pkgs.coreutils
               pkgs.git
               pkgs.jq
             ]
@@ -366,6 +367,7 @@
             packages = [
               pkgs.cargo
               pkgs.clippy
+              pkgs.coreutils
               pkgs.rustc
               pkgs.rustfmt
               testPython

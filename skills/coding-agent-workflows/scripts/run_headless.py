@@ -109,7 +109,7 @@ Output: progress lines go to stderr, each opening on the label: one when the
 session starts, one every --progress-every seconds (default 60) with its time,
 its tool calls so far and the tool it called last, and one when it ends. The
 outcome goes to stdout as one JSON line and to <log-dir>/<label>.outcome.json:
-status (ok, failed, limit or skipped), exit code, session_id, resumed_from,
+status (ok, failed, timed_out, limit or skipped), exit code, session_id, resumed_from,
 turns, the start of the final result, the log path, notes, cleanup (what became
 of the worktree; null for a run in the checkout) and pull_request (the GitHub
 PR URL when the run committed and opened one; null otherwise). When a run
@@ -123,7 +123,7 @@ pressure_note), the build floor (build_floor_gb), each volume under it
 Live status: while it runs, the script keeps <log-dir>/<label>.status.json up
 to date, rewritten every --status-every seconds (default 10) and once more
 when the run ends, each time through a temporary file and a rename: the run's
-state (waiting, running, ok, failed, limit or skipped), its times, session,
+state (waiting, running, ok, failed, timed_out, limit or skipped), its times, session,
 turns, tool calls, last tool, its last ETA line, its pid and --status-every,
 and the session that started the runner. The coding-agent-headless-runs mod
 draws these files in a pane, showing a waiting or running record whose runner
@@ -131,9 +131,10 @@ is gone as killed.
 
 Exit status:
   0    the session ended without an error
-  1    it failed, or timed out
+  1    it failed
   2    bad arguments: not a git checkout, an empty prompt, ANTHROPIC_API_KEY set
   3    skipped, by --dirty skip or by --admission-timeout, for memory or disk
+  124  it timed out under `timeout --kill-after=30s` (137 when `--kill-after` sent SIGKILL)
   255  it hit a usage limit. xargs, GNU or BSD, starts no more runs after a
        command exits 255, so a fan-out through xargs stops there by itself.
 
@@ -152,13 +153,14 @@ import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
 import time
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Callable, Mapping, Sequence
 
 PROJECTS_ROOT = Path.home() / ".claude" / "projects"
 USAGE_LIMIT = re.compile(
@@ -173,7 +175,13 @@ PRESSURE_LEVELS = frozenset({1, 2, 4})
 ADMISSION_POLL_SECONDS = 5.0
 START, WAIT, GIVE_UP = "start", "wait", "give_up"
 LOCK, TAKE, LEAVE = "lock", "take", "leave"
-EXIT = {"ok": 0, "failed": 1, "skipped": 3, "limit": 255}
+TIMEOUT_EXIT_TERM = 124
+TIMEOUT_EXIT_KILL = 137
+TIMEOUT_EXIT_CODES = frozenset({TIMEOUT_EXIT_TERM, TIMEOUT_EXIT_KILL, -signal.SIGKILL})
+TIMEOUT_KILL_AFTER_SECONDS = 30.0
+GIT_TIMEOUT_SECONDS = 120.0
+DEFAULT_SESSION_TIMEOUT_MINUTES = 60.0
+EXIT = {"ok": 0, "failed": 1, "timed_out": TIMEOUT_EXIT_TERM, "skipped": 3, "limit": 255}
 ETA_LINE = re.compile(
     r"⛳ skills/coding-agent-usage-line-report-eta: ETA (\d+(?:\.\d+)?)([smh])(?![A-Za-z])"
 )
@@ -284,10 +292,69 @@ def is_usage_limit(*texts: str) -> bool:
     return any(USAGE_LIMIT.search(t or "") for t in texts)
 
 
-def git(*args: str, cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", *args], cwd=cwd, capture_output=True, text=True, check=False
+def format_timeout_duration(seconds: float) -> str:
+    return f"{seconds:g}s"
+
+
+def normalize_timeout_code(code: int) -> int:
+    return TIMEOUT_EXIT_KILL if code == -signal.SIGKILL else code
+
+
+def timeout_signal_name(code: int | None) -> str | None:
+    if code == TIMEOUT_EXIT_TERM:
+        return "SIGTERM"
+    if code in (TIMEOUT_EXIT_KILL, -signal.SIGKILL):
+        return "SIGKILL"
+    return None
+
+
+def is_timeout_exit(code: int | None) -> bool:
+    return code in TIMEOUT_EXIT_CODES
+
+
+def wrap_with_timeout(
+    cmd: Sequence[str],
+    *,
+    limit_seconds: float,
+    kill_after_seconds: float = TIMEOUT_KILL_AFTER_SECONDS,
+    timeout_bin: str = "timeout",
+) -> list[str]:
+    return [
+        timeout_bin,
+        f"--kill-after={format_timeout_duration(kill_after_seconds)}",
+        format_timeout_duration(limit_seconds),
+        *cmd,
+    ]
+
+
+def timeout_result_text(limit_seconds: float, code: int) -> str:
+    normalized = normalize_timeout_code(code)
+    sig = timeout_signal_name(normalized) or "SIGTERM"
+    return f"timed out after {format_timeout_duration(limit_seconds)} ({sig}, exit {normalized})"
+
+
+def git(
+    *args: str,
+    cwd: Path,
+    timeout_seconds: float = GIT_TIMEOUT_SECONDS,
+    kill_after_seconds: float = TIMEOUT_KILL_AFTER_SECONDS,
+) -> subprocess.CompletedProcess:
+    proc = subprocess.run(
+        wrap_with_timeout(
+            ["git", *args],
+            limit_seconds=timeout_seconds,
+            kill_after_seconds=kill_after_seconds,
+        ),
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
     )
+    if is_timeout_exit(proc.returncode):
+        code = normalize_timeout_code(proc.returncode)
+        stderr = proc.stderr if proc.stderr.strip() else timeout_result_text(timeout_seconds, code) + "\n"
+        return subprocess.CompletedProcess(proc.args, code, proc.stdout, stderr)
+    return proc
 
 
 def uncommitted(checkout: Path) -> list[str]:
@@ -664,17 +731,35 @@ def direnv_step(stdout: str) -> tuple[str, str]:
     return str(steps[0].get("outcome")), str(steps[0].get("detail") or "")
 
 
-def run_program(program: str, args: tuple[str, ...], cwd: Path) -> tuple[int, str, str]:
-    """Runs `git-worktree-manager` and returns its exit status, standard output and standard
-    error; a failure to run is a status too."""
+def run_program(
+    program: str,
+    args: tuple[str, ...],
+    cwd: Path,
+    *,
+    timeout_seconds: float = PROGRAM_TIMEOUT_SECONDS,
+    kill_after_seconds: float = TIMEOUT_KILL_AFTER_SECONDS,
+) -> tuple[int, str, str]:
+    """Runs `git-worktree-manager` under `timeout --kill-after=30s` and returns its exit status,
+    standard output and standard error; a failure to run is a status too."""
+    cmd = wrap_with_timeout(
+        [program, *args],
+        limit_seconds=timeout_seconds,
+        kill_after_seconds=kill_after_seconds,
+    )
     try:
-        proc = subprocess.run([program, *args], cwd=cwd, stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, check=False,
-                              timeout=PROGRAM_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        return 124, "", f"timed out after {PROGRAM_TIMEOUT_SECONDS}s"
+        proc = subprocess.run(
+            cmd,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
     except OSError as err:
         return 127, "", str(err)
+    if is_timeout_exit(proc.returncode):
+        code = normalize_timeout_code(proc.returncode)
+        return code, proc.stdout, proc.stderr or timeout_result_text(timeout_seconds, code)
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -758,7 +843,7 @@ class Outcome:
     label: str
     checkout: str
     workdir: str
-    status: str  # ok | failed | limit | skipped
+    status: str  # ok | failed | timed_out | limit | skipped
     code: int | None = None
     session_id: str | None = None
     resumed_from: str | None = None
@@ -1149,10 +1234,10 @@ def record_commit_outcome(
         outcome = replace(outcome, pull_request=pr_url)
     elif outcome.status == "ok" and prompt_requests_pr(prompt):
         outcome = replace(outcome, status="failed", notes=[*outcome.notes, "no pull request"])
-    if outcome.status == "failed":
+    if outcome.status in ("failed", "timed_out"):
         outcome = replace(
             outcome,
-            notes=[*outcome.notes, f"failed with {ahead} commit(s) on {branch}"],
+            notes=[*outcome.notes, f"{outcome.status} with {ahead} commit(s) on {branch}"],
         )
     return outcome
 
@@ -1307,7 +1392,13 @@ def session(
     log = args.log_dir / f"{plan.label}.stream.jsonl"
     err_log = args.log_dir / f"{plan.label}.stderr"
     outcome.log = str(log)
-    command = plan.prefix + wrapper + plan.command
+    limit_seconds = args.timeout * 60 if args.timeout else DEFAULT_SESSION_TIMEOUT_MINUTES * 60
+    kill_after_seconds = getattr(args, "timeout_kill_after", TIMEOUT_KILL_AFTER_SECONDS)
+    command = wrap_with_timeout(
+        plan.prefix + wrapper + plan.command,
+        limit_seconds=limit_seconds,
+        kill_after_seconds=kill_after_seconds,
+    )
     say(f"start   {plan.label}")
     start, done = time.monotonic(), threading.Event()
     try:
@@ -1327,12 +1418,9 @@ def session(
         with log.open("w") as out, err_log.open("w") as err:
             proc = subprocess.run(
                 command, cwd=workdir, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                timeout=args.timeout * 60 if args.timeout else None, check=False,
+                check=False,
             )
         outcome.code = proc.returncode
-    except subprocess.TimeoutExpired:
-        outcome.status, outcome.result = "failed", f"timed out after {args.timeout} min"
-        return outcome
     except OSError as err:
         outcome.status, outcome.result = "failed", f"could not start: {err}"
         return outcome
@@ -1347,6 +1435,16 @@ def session(
     text = str(result.get("result") or stderr.strip() or "no result event")
     outcome.session_id = result.get("session_id")
     outcome.turns = result.get("num_turns")
+    if is_timeout_exit(outcome.code):
+        code = normalize_timeout_code(outcome.code)
+        outcome.code = code
+        outcome.status = "timed_out"
+        outcome.result = timeout_result_text(limit_seconds, code)
+        outcome.notes.append(
+            f"timeout terminated session with {timeout_signal_name(code)} (exit {code})"
+        )
+        outcome.notes.append(f"took {elapsed(took)}")
+        return outcome
     outcome.result = text[:RESULT_EXCERPT]
     if outcome.code == 0 and result and not result.get("is_error"):
         outcome.status = "ok"
@@ -1389,7 +1487,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--effort", help="passed to claude --effort")
     p.add_argument("--permission-mode", default="auto", help="passed to claude (default: auto)")
     p.add_argument("--max-turns", type=int, help="passed to claude --max-turns")
-    p.add_argument("--timeout", type=float, help="minutes before the session is killed")
+    p.add_argument("--timeout", type=float,
+                   help="minutes before the session is terminated via timeout --kill-after=30s (default: 60)")
+    p.add_argument("--timeout-kill-after", type=float, default=TIMEOUT_KILL_AFTER_SECONDS,
+                   help="seconds after SIGTERM before timeout sends SIGKILL (default: 30)")
     p.add_argument("--claude-arg", action="append", default=[],
                    help="one more argument for claude; repeat as needed")
     p.add_argument("--progress-every", type=float, default=60,
@@ -1503,7 +1604,11 @@ def main(
     line = json.dumps(asdict(outcome))
     (args.log_dir / f"{plan.label}.outcome.json").write_text(line + "\n")
     print(line, flush=True)
-    return EXIT[outcome.status]
+    return (
+        outcome.code
+        if outcome.status == "timed_out" and outcome.code in TIMEOUT_EXIT_CODES
+        else EXIT[outcome.status]
+    )
 
 
 if __name__ == "__main__":
