@@ -1,29 +1,30 @@
 ---
 name: coding-agent-workflows
-description: Load when delegating subagents, running headless/cmux sessions, shaping shell calls, or routing feedback; not for git or browsers.
+description: Load when delegating subagents, routing remote vs local workloads, running headless/cmux sessions, shaping shell calls, or routing feedback; not for git or browsers.
 ---
 
 # Coding-agent workflows
 
-_Router for core coding-agent habits: delegation, multi-checkout sessions, tool-call and scratchpad hygiene, structured questions, feedback routing, skill authoring, build limits, VPN blocks, and plugin packaging._
+_Router for core coding-agent habits: delegation, remote-vs-local workload routing, multi-checkout sessions, tool-call and scratchpad hygiene, structured questions, feedback routing, skill authoring, build limits, VPN blocks, and plugin packaging._
 
 ## Route by task
 
 Load only the reference file for the task at hand, plus your harness guide when a procedure depends on the runtime.
 
-| Topic                            | Reference                                                                                  | Load when                                                                                                      |
-| -------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| Subagent delegation              | [`references/subagent-delegation.md`](references/subagent-delegation.md)                   | Delegating tasks to subagents or forks, coordinating multi-agent runs, or writing briefs                       |
-| Headless sessions in checkouts   | [`references/headless-in-checkout.md`](references/headless-in-checkout.md)                 | Running unattended prompts in another repository's context or fanning out across many checkouts                |
-| Interactive multiplexer sessions | [`references/multiplexer-sessions.md`](references/multiplexer-sessions.md)                 | Launching, naming, or coordinating live sessions in `cmux` or `tmux` with `agentelegraph`                      |
-| Scratchpad and tool-call hygiene | [`references/scratchpad-and-tool-calls.md`](references/scratchpad-and-tool-calls.md)       | Editing files, writing scratchpad data, or shaping readable prefix-matchable shell calls                       |
-| Existing libraries and tools     | [`references/existing-libraries-and-tools.md`](references/existing-libraries-and-tools.md) | Before writing any non-trivial helper, tool, script, or solved logic (search existing code and upstream first) |
-| Structured questions             | [`references/questions.md`](references/questions.md)                                       | Asking the user for a decision, clarification, or confirmation                                                 |
-| Feedback routing                 | [`references/feedback-routing.md`](references/feedback-routing.md)                         | Routing user corrections, standing rules, or tool gotchas to the owning layer instead of memory                |
-| Skill references and layout      | [`references/skill-references.md`](references/skill-references.md)                         | Searching before authoring skills, keeping skills DRY, naming skills, preferences, or skill scripts and tests  |
-| Session build limits             | [`references/session-build-limits.md`](references/session-build-limits.md)                 | Capping per-session parallel build and test workers across concurrent sessions                                 |
-| VPN and blocked domains          | [`references/vpn-blocked-domains.md`](references/vpn-blocked-domains.md)                   | A domain refuses a connection, returns 403/451, or shows a bot or geo-block page                               |
-| Plugin authoring                 | [`references/plugin-authoring.md`](references/plugin-authoring.md)                         | Packaging, testing, or shipping a plugin in an `nhooey` repository                                             |
+| Topic                             | Reference                                                                                            | Load when                                                                                                         |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Subagent delegation               | [`references/subagent-delegation.md`](references/subagent-delegation.md)                             | Delegating tasks to subagents or forks, coordinating multi-agent runs, or writing briefs                          |
+| Remote and local workload routing | [`references/remote-and-local-workload-routing.md`](references/remote-and-local-workload-routing.md) | Choosing between `agy --remote-agent`, local `agy -p`/`agy acp`, macOS, SSH/Tailscale hosts, or Claude Code Cloud |
+| Headless sessions in checkouts    | [`references/headless-in-checkout.md`](references/headless-in-checkout.md)                           | Running unattended prompts in another repository's context or fanning out across many checkouts                   |
+| Interactive multiplexer sessions  | [`references/multiplexer-sessions.md`](references/multiplexer-sessions.md)                           | Launching, naming, or coordinating live sessions in `cmux` or `tmux` with `agentelegraph`                         |
+| Scratchpad and tool-call hygiene  | [`references/scratchpad-and-tool-calls.md`](references/scratchpad-and-tool-calls.md)                 | Editing files, writing scratchpad data, or shaping readable prefix-matchable shell calls                          |
+| Existing libraries and tools      | [`references/existing-libraries-and-tools.md`](references/existing-libraries-and-tools.md)           | Before writing any non-trivial helper, tool, script, or solved logic (search existing code and upstream first)    |
+| Structured questions              | [`references/questions.md`](references/questions.md)                                                 | Asking the user for a decision, clarification, or confirmation                                                    |
+| Feedback routing                  | [`references/feedback-routing.md`](references/feedback-routing.md)                                   | Routing user corrections, standing rules, or tool gotchas to the owning layer instead of memory                   |
+| Skill references and layout       | [`references/skill-references.md`](references/skill-references.md)                                   | Searching before authoring skills, keeping skills DRY, naming skills, preferences, or skill scripts and tests     |
+| Session build limits              | [`references/session-build-limits.md`](references/session-build-limits.md)                           | Capping per-session parallel build and test workers across concurrent sessions                                    |
+| VPN and blocked domains           | [`references/vpn-blocked-domains.md`](references/vpn-blocked-domains.md)                             | A domain refuses a connection, returns 403/451, or shows a bot or geo-block page                                  |
+| Plugin authoring                  | [`references/plugin-authoring.md`](references/plugin-authoring.md)                                   | Packaging, testing, or shipping a plugin in an `nhooey` repository                                                |
 
 ## Harness guides
 
