@@ -14,9 +14,9 @@ set -u
 # The whole input, read without starting a process; read stops at end of input.
 IFS= read -r -d '' input || true
 
-[[ "$input" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]] || exit 0
+[[ $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]] || exit 0
 case "${BASH_REMATCH[1]}" in
-Bash | run_command) [[ "$input" == *which_browser.py* ]] || exit 0 ;;
+Bash | run_command) [[ $input == *which_browser.py* ]] || exit 0 ;;
 # The tools that act on a page, and the switches that clear the record; keep
 # in step with PAGE_ACTING and SWITCHING in browser_check_hook.py.
 mcp__claude-in-chrome__navigate | mcp__claude-in-chrome__computer | mcp__claude-in-chrome__form_input) ;;

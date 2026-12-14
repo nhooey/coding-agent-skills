@@ -333,28 +333,21 @@
                 }
               }/tests/coding-agent-browser-workflows && bb test && touch $out";
 
-          # `nix fmt` runs nixfmt over `.nix` and prettier over `.md` / `.yaml`;
-          # the module also surfaces a `checks.${system}.treefmt` so `nix flake
-          # check` fails on any unformatted file. prettier's includes are pinned
-          # to markdown and YAML so it leaves `evals.json` (and any future JSON)
-          # alone — add formatters here as other tracked file types arrive.
+          # `nix fmt` runs nixfmt over `.nix`, shfmt over `.sh`, yamlfmt over
+          # `.yaml` / `.yml`, and markdown-sentence-per-line over `.md`; the
+          # module also surfaces a `checks.${system}.treefmt` so `nix flake
+          # check` fails on any unformatted file.
           treefmt = {
             projectRootFile = "flake.nix";
-            programs.nixfmt.enable = true;
-            programs.prettier.enable = true;
+            programs = {
+              nixfmt.enable = true;
+              shfmt.enable = true;
+              yamlfmt.enable = true;
+            };
             settings.formatter.markdown-sentence-per-line = {
               command = pkgs.lib.getExe inputs.document-skills.packages.${system}.markdown-sentence-per-line;
               includes = [ "*.md" ];
             };
-            settings.formatter.prettier.includes = [
-              "*.md"
-              "*.yaml"
-              "*.yml"
-            ];
-            # The headless runner's unreadable outcome fixture is not JSON on purpose.
-            settings.formatter.prettier.excludes = [
-              "tests/coding-agent-workflows/fixtures/night/eps.outcome.json"
-            ];
           };
 
           # This repo's dev shell: standard ci/maintenance commands plus

@@ -14,7 +14,7 @@ set -u
 # The whole input, read without starting a process; read stops at end of input.
 IFS= read -r -d '' input || true
 
-[[ "$input" =~ \"(file_path|Path|path)\"[[:space:]]*:[[:space:]]*\"([^\"]*/memory/[^\"]*)\" ]] || exit 0
+[[ $input =~ \"(file_path|Path|path)\"[[:space:]]*:[[:space:]]*\"([^\"]*/memory/[^\"]*)\" ]] || exit 0
 
 here=${BASH_SOURCE[0]%/*}
 [ "$here" != "${BASH_SOURCE[0]}" ] || here=.

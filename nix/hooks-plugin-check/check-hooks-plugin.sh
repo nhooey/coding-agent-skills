@@ -72,8 +72,8 @@ done
 for helper in "${helpers[@]}"; do
   if [ -f "$helper" ]; then
     while read -r name; do
-      reached[$name.py]=1
-      reached[${name%%.*}]=1
+      reached["$name.py"]=1
+      reached["${name%%.*}"]=1
     done < <(
       python3 -E -s -S -X importtime -c "import ${helper%.py}" 2>&1 >/dev/null </dev/null |
         awk -F'|' '/^import time:/ && !/imported package/ { gsub(/ /, "", $3); print $3 }'

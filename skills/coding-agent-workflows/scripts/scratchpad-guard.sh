@@ -23,11 +23,11 @@ case "$input" in
   tmpdir=${tmpdir%/}
   case "$input" in
   */tmp/* | */var/folders/* | *'$TMPDIR'* | *'${TMPDIR}'*) ;;
-  *) [ -n "$tmpdir" ] && [[ "$input" == *"$tmpdir/"* ]] || exit 0 ;;
+  *) [ -n "$tmpdir" ] && [[ $input == *"$tmpdir/"* ]] || exit 0 ;;
   esac
   program='\.(py|sh|bash|zsh|fish|js|mjs|cjs|ts|rb|pl|awk|sed|bb|clj)([^A-Za-z0-9]|$)'
   sourced='(source|(^|[^A-Za-z0-9_./-])\.)[[:space:]]'
-  [[ "$input" =~ $program || "$input" =~ $sourced ]] || exit 0
+  [[ $input =~ $program || $input =~ $sourced ]] || exit 0
   ;;
 esac
 
