@@ -58,3 +58,38 @@ Load the `conversations` skill to rename, list, tag, archive, or delete existing
 For peer coordination, instruct the initial prompt to load `agentelegraph`, register under the exact conversation title, and use Antigravity's waiting mode.
 Never launch `agy` directly with `--cwd` set to a brand-new git worktree path: Antigravity CLI blocks on an interactive folder-trust prompt for every new worktree path.
 Instead, launch `agy` in the repository's already-trusted main checkout and have it create and operate on its isolated worktree under `../<repo>.worktrees/<branch>`.
+
+## Automating remote-agent setup in `tmux`
+
+Use a detached `tmux` session to configure a clean `agy --remote-agent` environment repeatably while keeping secret entry human-only.
+
+### 1. Session setup
+
+- **Start detached:** launch `tmux new-session -d -s agy-remote-setup -- agy --remote-agent`.
+- **Inspect and clear:** check screen state with `tmux capture-pane -pt agy-remote-setup`, and send `Escape` to cancel any initial auto-prompt before sending slash commands.
+
+### 2. Pre-filling `/credentials` (human-only secret paste)
+
+1. Send `/credentials` + `Enter`, then `Enter` on `+ Add credential...` to open `Cloud Credentials › New`.
+2. Fill every non-secret field with `tmux send-keys` and verify each transition with `tmux capture-pane -p`:
+
+   | Field           | Value / action                                                                                                                |
+   | --------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+   | `Type`          | `HTTP secret (host-scoped)` (default)                                                                                         |
+   | `Scope`         | Toggle `Left`/`Right` to `Global (all projects)`                                                                              |
+   | `Label`         | `<Service>: <user>: <credential-name>` matching the upstream token name in the service                                        |
+   | `Env var`       | Target variable such as `CACHIX_AUTH_TOKEN` or `GITHUB_TOKEN` (Antigravity injects a non-secret proxy placeholder at runtime) |
+   | `Allowed hosts` | Comma-separated hostnames such as `cachix.org, app.cachix.org` or `api.github.com`                                            |
+   | `Delivery`      | `bearer`                                                                                                                      |
+
+3. Move focus to `Secret: Paste secret (masked)` and stop.
+4. Ask the user to attach with `tmux attach -t agy-remote-setup`, paste the secret from their secret manager or SecretSpec, press `ctrl+s` to save, and detach.
+   Never read, type, or log the secret value from the agent.
+
+### 3. Automating `/projects` Setup Script (hands-free)
+
+1. Render the setup script locally to a temporary file (for example from `github:nhooey/remote-agent-nix-bootstrap#bootstrap-antigravity` with non-secret `CACHIX_CACHE_NAME` and `CACHIX_PUBLIC_KEY` exports).
+2. Drive `/projects` → select the target project → `Enter` → `Edit` → `Right` `Right` (`Setup Script`) → `Enter` (`Open in editor...`).
+3. Populate the temporary `setup.sh` either by launching `agy --remote-agent` with `VISUAL`/`EDITOR` set to a copy helper or by sending `:0r <script>` + `Enter` and `:wq` + `Enter` to `vim`.
+4. Send `ctrl+s` to save and confirm `Projects (Saved ...)` in `tmux capture-pane -p`.
+5. Delete the temporary script file by explicit path and kill the temporary session with `tmux kill-session -t agy-remote-setup`.
