@@ -23,7 +23,7 @@ name=coding-agent-session-build-limits.preferences.md
 for prefs in "${HOME:-}/.agents/skills/$name" "${CLAUDE_PROJECT_DIR:-}/.agents/skills/$name"; do
   [ -f "$prefs" ] || continue
   while IFS= read -r line || [ -n "$line" ]; do
-    if [[ "$line" =~ ^[-*[:space:]]*[Ss]hare:[[:space:]]*\`?([0-9]+)\`?[[:space:]]*$ ]] &&
+    if [[ $line =~ ^[-*[:space:]]*[Ss]hare:[[:space:]]*\`?([0-9]+)\`?[[:space:]]*$ ]] &&
       [ "$((10#${BASH_REMATCH[1]}))" -gt 0 ]; then
       SHARE=$((10#${BASH_REMATCH[1]}))
     fi
@@ -41,7 +41,7 @@ append() {
   local current=${!1:-} word words
   read -ra words <<<"$current"
   for word in ${words[@]+"${words[@]}"}; do
-    [[ "$word" == "$2"* ]] && return 0
+    [[ $word == "$2"* ]] && return 0
   done
   printf 'export %s=%q\n' "$1" "${current:+$current }$3" >>"$CLAUDE_ENV_FILE"
 }
