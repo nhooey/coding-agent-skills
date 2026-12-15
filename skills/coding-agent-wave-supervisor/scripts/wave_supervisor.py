@@ -28,6 +28,11 @@ from typing import Union
 
 EXIT_OK = 0
 EXIT_ESCALATE = 10
+TIMEOUT_EXIT_TERM = 124
+TIMEOUT_EXIT_KILL = 137
+TIMEOUT_EXIT_CODES = frozenset({TIMEOUT_EXIT_TERM, TIMEOUT_EXIT_KILL, -signal.SIGKILL})
+DEFAULT_STEP_TIMEOUT_SECONDS = 30.0
+DEFAULT_TIMEOUT_KILL_AFTER_SECONDS = 30.0
 
 
 # ---- immutable domain types
@@ -641,6 +646,69 @@ def cap_command(action: CapAction) -> tuple[str, ...]:
     return ("resource-gate", "cap", *heavy_args, *token_args)
 
 
+def format_timeout_duration(seconds: float) -> str:
+    return f"{seconds:g}s"
+
+
+def normalize_timeout_returncode(returncode: int) -> int:
+    return TIMEOUT_EXIT_KILL if returncode == -signal.SIGKILL else returncode
+
+
+def timeout_signal_name(returncode: int | None) -> str | None:
+    if returncode == TIMEOUT_EXIT_TERM:
+        return "SIGTERM"
+    if returncode in (TIMEOUT_EXIT_KILL, -signal.SIGKILL):
+        return "SIGKILL"
+    return None
+
+
+def is_timeout_exit(returncode: int | None) -> bool:
+    return returncode in TIMEOUT_EXIT_CODES
+
+
+def wrap_with_timeout(
+    cmd: Sequence[str],
+    *,
+    limit_seconds: float,
+    kill_after_seconds: float = DEFAULT_TIMEOUT_KILL_AFTER_SECONDS,
+    timeout_bin: str = "timeout",
+) -> tuple[str, ...]:
+    return (
+        timeout_bin,
+        f"--kill-after={format_timeout_duration(kill_after_seconds)}",
+        format_timeout_duration(limit_seconds),
+        *cmd,
+    )
+
+
+def subprocess_action_result(
+    action: Action,
+    returncode: int,
+    *,
+    limit_seconds: float,
+    stderr: str = "",
+) -> dict[str, object]:
+    base = action_to_dict(action)
+    if returncode == 0:
+        return {**base, "ok": True, "status": "ok", "returncode": 0, "timed_out": False}
+    if is_timeout_exit(returncode):
+        normalized = normalize_timeout_returncode(returncode)
+        sig = timeout_signal_name(normalized)
+        return {
+            **base,
+            "ok": False,
+            "status": "timed_out",
+            "returncode": normalized,
+            "timed_out": True,
+            "timeout_seconds": limit_seconds,
+            "timeout_signal": sig,
+            "error": f"timed out after {format_timeout_duration(limit_seconds)} ({sig}, exit {normalized})",
+        }
+    detail = stderr.strip().splitlines()[-1] if stderr.strip() else ""
+    extra: dict[str, object] = {"error": detail} if detail else {}
+    return {**base, "ok": False, "status": "failed", "returncode": returncode, "timed_out": False, **extra}
+
+
 # ---- thin shell
 
 
@@ -677,28 +745,68 @@ def load_runs(runs_dir: pathlib.Path) -> tuple[RunRecord, ...]:
     return tuple(record for record in records if record is not None)
 
 
-def execute_action(action: Action, *, platform: str = sys.platform) -> dict[str, object]:
+def _run_action_subprocess(
+    action: Action,
+    cmd: Sequence[str],
+    *,
+    step_timeout: float,
+    kill_after: float,
+    timeout_bin: str,
+) -> dict[str, object]:
+    wrapped = wrap_with_timeout(
+        cmd,
+        limit_seconds=step_timeout,
+        kill_after_seconds=kill_after,
+        timeout_bin=timeout_bin,
+    )
+    try:
+        done = subprocess.run(wrapped, capture_output=True, text=True, check=False)
+    except OSError as err:
+        return {**action_to_dict(action), "ok": False, "status": "failed", "timed_out": False, "error": str(err)}
+    result = subprocess_action_result(action, done.returncode, limit_seconds=step_timeout, stderr=done.stderr)
+    if result["timed_out"]:
+        print(f"wave_supervisor: {result['kind']} action {result['error']}", file=sys.stderr, flush=True)
+    return result
+
+
+def execute_action(
+    action: Action,
+    *,
+    platform: str = sys.platform,
+    step_timeout: float = DEFAULT_STEP_TIMEOUT_SECONDS,
+    kill_after: float = DEFAULT_TIMEOUT_KILL_AFTER_SECONDS,
+    timeout_bin: str = "timeout",
+) -> dict[str, object]:
     if isinstance(action, CapAction):
-        cmd = cap_command(action)
-        try:
-            done = subprocess.run(cmd, capture_output=True, text=True, check=False)
-            return {**action_to_dict(action), "ok": done.returncode == 0, "returncode": done.returncode}
-        except OSError as err:
-            return {**action_to_dict(action), "ok": False, "error": str(err)}
+        return _run_action_subprocess(
+            action,
+            cap_command(action),
+            step_timeout=step_timeout,
+            kill_after=kill_after,
+            timeout_bin=timeout_bin,
+        )
     if isinstance(action, DemoteAction):
         if platform != "darwin":
-            return {**action_to_dict(action), "ok": False, "skipped": "taskpolicy is macOS-only"}
-        try:
-            done = subprocess.run(("taskpolicy", "-b", "-p", str(action.pid)), capture_output=True, text=True, check=False)
-            return {**action_to_dict(action), "ok": done.returncode == 0, "returncode": done.returncode}
-        except OSError as err:
-            return {**action_to_dict(action), "ok": False, "error": str(err)}
+            return {
+                **action_to_dict(action),
+                "ok": False,
+                "status": "skipped",
+                "timed_out": False,
+                "skipped": "taskpolicy is macOS-only",
+            }
+        return _run_action_subprocess(
+            action,
+            ("taskpolicy", "-b", "-p", str(action.pid)),
+            step_timeout=step_timeout,
+            kill_after=kill_after,
+            timeout_bin=timeout_bin,
+        )
     sig = signal.SIGSTOP if isinstance(action, PauseAction) else signal.SIGCONT
     try:
         os.kill(action.pid, sig)
-        return {**action_to_dict(action), "ok": True}
+        return {**action_to_dict(action), "ok": True, "status": "ok", "timed_out": False}
     except OSError as err:
-        return {**action_to_dict(action), "ok": False, "error": str(err)}
+        return {**action_to_dict(action), "ok": False, "status": "failed", "timed_out": False, "error": str(err)}
 
 
 def write_state_atomic(path: pathlib.Path, state: SupervisorState) -> None:
@@ -719,6 +827,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dry-run", action="store_true", help="Compute actions without invoking resource-gate, taskpolicy, or signals")
     parser.add_argument("--watch", action="store_true", help="Loop continuously until escalated or interrupted")
     parser.add_argument("--interval", type=float, default=10.0, help="Seconds between ticks in --watch mode (default: 10)")
+    parser.add_argument(
+        "--step-timeout",
+        type=float,
+        default=DEFAULT_STEP_TIMEOUT_SECONDS,
+        help="Seconds before a child action subprocess is terminated via timeout --kill-after=30s (default: 30)",
+    )
+    parser.add_argument(
+        "--timeout-kill-after",
+        type=float,
+        default=DEFAULT_TIMEOUT_KILL_AFTER_SECONDS,
+        help="Seconds after SIGTERM before timeout sends SIGKILL (default: 30)",
+    )
     return parser
 
 
@@ -728,6 +848,8 @@ def run_once(
     runs_dir: pathlib.Path,
     state: SupervisorState,
     dry_run: bool,
+    step_timeout: float = DEFAULT_STEP_TIMEOUT_SECONDS,
+    kill_after: float = DEFAULT_TIMEOUT_KILL_AFTER_SECONDS,
 ) -> tuple[StepResult, tuple[dict[str, object], ...]]:
     snapshot = parse_gate_snapshot(read_json_mapping(status_file), default_cpus=os.cpu_count() or 1)
     runs = load_runs(runs_dir)
@@ -735,7 +857,7 @@ def run_once(
     executed = (
         tuple({**action_to_dict(action), "dry_run": True} for action in result.actions)
         if dry_run
-        else tuple(execute_action(action) for action in result.actions)
+        else tuple(execute_action(action, step_timeout=step_timeout, kill_after=kill_after) for action in result.actions)
     )
     return result, executed
 
@@ -752,6 +874,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             runs_dir=runs_dir,
             state=current_state,
             dry_run=args.dry_run,
+            step_timeout=args.step_timeout,
+            kill_after=args.timeout_kill_after,
         )
         if args.state_file and not args.dry_run:
             write_state_atomic(args.state_file, result.next_state)
