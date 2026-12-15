@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
-# SessionStart hook: give the session a fixed share of the machine.
+# SessionStart hook: apply a static per-session build-worker cap as an offline
+# fallback when `resource-gate` is not installed or not running.
 #
-# Appends `export` lines to the file named in $CLAUDE_ENV_FILE, which Claude
-# Code loads into every Bash command of the session, setting the variables
-# that build and test tools read to limit their parallelism. A variable that
-# is already set is left alone, except GOFLAGS and GRADLE_OPTS, which hold
-# options: the limit's option is appended to them unless they already hold
-# it. Does nothing, and exits 0, when CLAUDE_ENV_FILE is unset.
+# When `resource-gate` is installed and reports online, this hook exits 0
+# without writing static worker caps or sandbox-unreadable jobserver FIFO paths
+# into $CLAUDE_ENV_FILE, letting `resource-gate` budget full machine cores
+# dynamically.
 #
-# The share is the `Share` line in
+# When `resource-gate` is absent or unreachable, appends `export` lines to the
+# file named in $CLAUDE_ENV_FILE, which Claude Code loads into every Bash
+# command of the session. A variable that is already set is left alone, except
+# GOFLAGS and GRADLE_OPTS, which hold options: the limit's option is appended
+# to them unless they already hold it. Does nothing, and exits 0, when
+# CLAUDE_ENV_FILE is unset.
+#
+# The offline fallback share is the `Share` line in
 # `.agents/skills/coding-agent-session-build-limits.preferences.md`, the
 # project's (under $CLAUDE_PROJECT_DIR) over the user's (under ~), and 3
 # when neither holds a positive whole number.
@@ -17,7 +23,20 @@ set -u
 
 [ -n "${CLAUDE_ENV_FILE:-}" ] || exit 0
 
-# The share: how many cores, test threads and workers one session may use.
+resource_gate_online() {
+  local bin="${RESOURCE_GATE_BIN:-resource-gate}"
+  command -v "$bin" >/dev/null 2>&1 || return 1
+  local out
+  out=$("$bin" status --json 2>/dev/null) || return 1
+  [[ $out == *'"online": true'* || $out == *'"online":true'* ]]
+}
+
+if resource_gate_online; then
+  exit 0
+fi
+
+# Offline fallback share: how many cores, test threads and workers one session
+# may use when `resource-gate` is unavailable.
 SHARE=3
 name=coding-agent-session-build-limits.preferences.md
 for prefs in "${HOME:-}/.agents/skills/$name" "${CLAUDE_PROJECT_DIR:-}/.agents/skills/$name"; do
@@ -46,23 +65,8 @@ append() {
   printf 'export %s=%q\n' "$1" "${current:+$current }$3" >>"$CLAUDE_ENV_FILE"
 }
 
-# When the resource-gate jobserver FIFO exists as a named pipe, advertise it
-# through MAKEFLAGS and CARGO_MAKEFLAGS instead of a static per-session -jN.
-STATE_DIR="${XDG_STATE_HOME:-${HOME:-}/.local/state}/resource-gate"
-if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
-  RUNTIME_DIR="${XDG_RUNTIME_DIR}/resource-gate"
-else
-  RUNTIME_DIR="${STATE_DIR}"
-fi
-JOBSERVER_FIFO="${RESOURCE_GATE_JOBSERVER_FIFO:-${RUNTIME_DIR}/jobserver.fifo}"
-
-if [ -p "$JOBSERVER_FIFO" ]; then
-  emit MAKEFLAGS "--jobserver-auth=fifo:${JOBSERVER_FIFO}"
-  emit CARGO_MAKEFLAGS "--jobserver-auth=fifo:${JOBSERVER_FIFO}"
-else
-  emit MAKEFLAGS "-j${SHARE}"
-  emit CARGO_MAKEFLAGS "-j${SHARE}"
-fi
+emit MAKEFLAGS "-j${SHARE}"
+emit CARGO_MAKEFLAGS "-j${SHARE}"
 emit CARGO_BUILD_JOBS "${SHARE}"
 emit RUST_TEST_THREADS "${SHARE}"
 emit PYTEST_XDIST_AUTO_NUM_WORKERS "${SHARE}"
