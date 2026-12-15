@@ -35,6 +35,9 @@ DEFAULT_STEP_TIMEOUT_SECONDS = 30.0
 DEFAULT_TIMEOUT_KILL_AFTER_SECONDS = 30.0
 
 
+GIB = float(1024 ** 3)
+
+
 # ---- immutable domain types
 
 
@@ -50,6 +53,11 @@ class GateSnapshot:
     queue_depth: int = 0
     heavy_slots: int | None = None
     jobserver_tokens: int | None = None
+    pressure_state: str = "normal"
+    swapin_mib_per_s: float = 0.0
+    swapout_mib_per_s: float = 0.0
+    swap_headroom_gib: float | None = None
+    available_memory_pct: float | None = None
 
 
 @dataclass(frozen=True)
@@ -144,6 +152,8 @@ class StepResult:
 
 MEMORY_PRESSURE_NAMES: Mapping[str, int] = {
     "normal": 1,
+    "elevated": 2,
+    "pressured": 2,
     "warn": 2,
     "warning": 2,
     "critical": 4,
@@ -214,9 +224,20 @@ def parse_gate_snapshot(raw: Mapping[str, object] | None, *, default_cpus: int =
     if not isinstance(inner, Mapping):
         return GateSnapshot(online=False, cpu_count=max(1, default_cpus))
 
+    telemetry_obj = inner.get("telemetry") if isinstance(inner.get("telemetry"), Mapping) else None
+    topology_obj = inner.get("topology") if isinstance(inner.get("topology"), Mapping) else None
+    heavy_slots_obj = inner.get("heavy_slots") if isinstance(inner.get("heavy_slots"), Mapping) else None
+    jobserver_obj = inner.get("jobserver") if isinstance(inner.get("jobserver"), Mapping) else None
+    pressure_obj = inner.get("pressure") if isinstance(inner.get("pressure"), Mapping) else None
+    signals_obj = (
+        pressure_obj.get("signals")
+        if pressure_obj is not None and isinstance(pressure_obj.get("signals"), Mapping)
+        else None
+    )
+
     sub_mappings = tuple(
         part
-        for key in ("telemetry", "pressure", "system", "caps", "limits", "queue")
+        for key in ("telemetry", "pressure", "system", "caps", "limits", "queue", "topology")
         for part in (inner.get(key),)
         if isinstance(part, Mapping)
     )
@@ -230,17 +251,79 @@ def parse_gate_snapshot(raw: Mapping[str, object] | None, *, default_cpus: int =
         else (_to_float(load_avg[0]) if isinstance(load_avg, Sequence) and load_avg else 0.0)
     )
 
-    cpu_count = max(1, _to_int(_first_present(sources, ("cpu_count", "cpus", "cores")), default_cpus))
-    memory_pressure = _parse_memory_pressure(
-        _first_present(sources, ("memory_pressure", "memory_pressure_level", "vm_pressure_level"))
+    topo_cores = (
+        _to_int(topology_obj.get("perf_cores"), 0) + _to_int(topology_obj.get("efficiency_cores"), 0)
+        if topology_obj is not None
+        and ("perf_cores" in topology_obj or "efficiency_cores" in topology_obj)
+        else 0
     )
-    compressor_ratio = _to_float(_first_present(sources, ("compressor_ratio", "compressor_pct")))
-    normalized_compressor = compressor_ratio / 100.0 if compressor_ratio > 1.0 else compressor_ratio
-    swap_used_gb = _to_float(_first_present(sources, ("swap_used_gb", "swap_gb")))
+    cpu_count = (
+        max(1, topo_cores)
+        if topo_cores > 0
+        else max(1, _to_int(_first_present(sources, ("cpu_count", "cpus", "cores")), default_cpus))
+    )
+
+    pressure_state_raw = pressure_obj.get("state") if pressure_obj is not None else None
+    pressure_state = (
+        pressure_state_raw.strip().lower()
+        if isinstance(pressure_state_raw, str) and pressure_state_raw.strip()
+        else "normal"
+    )
+    raw_mp = _first_present(
+        sources, ("memory_pressure", "raw_pressure_level", "memory_pressure_level", "vm_pressure_level")
+    )
+    memory_pressure = max(
+        _parse_memory_pressure(raw_mp),
+        _parse_memory_pressure(pressure_state_raw) if isinstance(pressure_state_raw, str) else 1,
+    )
+
+    explicit_comp = _first_present(sources, ("compressor_ratio", "compressor_pct"))
+    if explicit_comp is not None:
+        compressor_ratio = _to_float(explicit_comp)
+        normalized_compressor = compressor_ratio / 100.0 if compressor_ratio > 1.0 else compressor_ratio
+    elif (
+        telemetry_obj is not None
+        and topology_obj is not None
+        and "compressor_bytes" in telemetry_obj
+        and _to_float(topology_obj.get("total_memory_bytes")) > 0.0
+    ):
+        normalized_compressor = _to_float(telemetry_obj.get("compressor_bytes")) / _to_float(
+            topology_obj.get("total_memory_bytes")
+        )
+    else:
+        normalized_compressor = 0.0
+
+    explicit_swap_gb = _first_present(sources, ("swap_used_gb", "swap_gb"))
+    if explicit_swap_gb is not None:
+        swap_used_gb = _to_float(explicit_swap_gb)
+    elif telemetry_obj is not None and "swap_used_bytes" in telemetry_obj:
+        swap_used_gb = _to_float(telemetry_obj.get("swap_used_bytes")) / GIB
+    else:
+        swap_used_gb = 0.0
+
     thermal_level = _parse_thermal_level(_first_present(sources, ("thermal_level", "thermal_state")))
-    queue_depth = max(0, _to_int(_first_present(sources, ("queue_depth", "waiting", "queued")), 0))
-    heavy_slots = _to_opt_int(_first_present(sources, ("heavy_slots", "max_heavy_slots")))
-    jobserver_tokens = _to_opt_int(_first_present(sources, ("jobserver_tokens", "max_jobserver_tokens")))
+    queue_depth = (
+        max(0, _to_int(heavy_slots_obj.get("queued"), 0))
+        if heavy_slots_obj is not None and "queued" in heavy_slots_obj
+        else max(0, _to_int(_first_present(sources, ("queue_depth", "waiting", "queued")), 0))
+    )
+    heavy_slots = (
+        _to_opt_int(heavy_slots_obj.get("limit"))
+        if heavy_slots_obj is not None
+        else _to_opt_int(_first_present(sources, ("heavy_slots", "max_heavy_slots")))
+    )
+    jobserver_tokens = (
+        _to_opt_int(jobserver_obj.get("target"))
+        if jobserver_obj is not None
+        else _to_opt_int(_first_present(sources, ("jobserver_tokens", "max_jobserver_tokens")))
+    )
+
+    swapin_mib_per_s = _to_float(signals_obj.get("swapin_mib_per_s")) if signals_obj is not None else 0.0
+    swapout_mib_per_s = _to_float(signals_obj.get("swapout_mib_per_s")) if signals_obj is not None else 0.0
+    swap_headroom_raw = signals_obj.get("swap_headroom_gib") if signals_obj is not None else None
+    swap_headroom_gib = _to_float(swap_headroom_raw) if swap_headroom_raw is not None else None
+    avail_mem_raw = signals_obj.get("available_memory_pct") if signals_obj is not None else None
+    available_memory_pct = _to_float(avail_mem_raw) if avail_mem_raw is not None else None
 
     return GateSnapshot(
         online=True,
@@ -253,6 +336,11 @@ def parse_gate_snapshot(raw: Mapping[str, object] | None, *, default_cpus: int =
         queue_depth=queue_depth,
         heavy_slots=heavy_slots,
         jobserver_tokens=jobserver_tokens,
+        pressure_state=pressure_state,
+        swapin_mib_per_s=swapin_mib_per_s,
+        swapout_mib_per_s=swapout_mib_per_s,
+        swap_headroom_gib=swap_headroom_gib,
+        available_memory_pct=available_memory_pct,
     )
 
 

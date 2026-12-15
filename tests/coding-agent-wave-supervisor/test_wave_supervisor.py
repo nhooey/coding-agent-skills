@@ -428,6 +428,77 @@ class WaveSupervisorCliTests(unittest.TestCase):
         )
         self.assertEqual(executed["error"], "boom")
 
+    def test_parses_v2_status_json_schema_fields(self) -> None:
+        gib = 1024 ** 3
+        v2_payload = {
+            "online": True,
+            "status": {
+                "schema_version": 2,
+                "updated_at_ms": 1700000000000,
+                "daemon_pid": 4242,
+                "started_at_ms": 1699999000000,
+                "heavy_slots": {
+                    "active": 1,
+                    "limit": 2,
+                    "queued": 3,
+                    "cap_override": None,
+                    "holders": [],
+                    "queue": [],
+                },
+                "jobserver": {
+                    "in_use": 4,
+                    "available": 6,
+                    "target": 10,
+                    "pool_size": 10,
+                    "cap_override": None,
+                },
+                "pressure": {
+                    "state": "elevated",
+                    "since_ms": 1699999900000,
+                    "reasons": ["swap-in above elevated threshold"],
+                    "signals": {
+                        "raw_state": "elevated",
+                        "swapin_mib_per_s": 12.5,
+                        "swapout_mib_per_s": 24.0,
+                        "decompress_mib_per_s": 3.0,
+                        "available_memory_pct": 41.5,
+                        "swap_headroom_gib": 18.25,
+                        "exit_condition": None,
+                    },
+                },
+                "telemetry": {
+                    "timestamp_ms": 1700000000000,
+                    "memory_pressure": "warning",
+                    "raw_pressure_level": 2,
+                    "thermal_state": "fair",
+                    "compressor_bytes": 16 * gib,
+                    "swap_used_bytes": 5 * gib,
+                    "load_avg_1m": 9.5,
+                },
+                "topology": {
+                    "perf_cores": 8,
+                    "efficiency_cores": 4,
+                    "total_memory_bytes": 32 * gib,
+                },
+            },
+        }
+        snap = ws.parse_gate_snapshot(v2_payload)
+        self.assertTrue(snap.online)
+        self.assertEqual(snap.cpu_count, 12)
+        self.assertEqual(snap.load_1m, 9.5)
+        self.assertEqual(snap.memory_pressure, 2)
+        self.assertAlmostEqual(snap.compressor_ratio, 0.5)
+        self.assertAlmostEqual(snap.swap_used_gb, 5.0)
+        self.assertEqual(snap.thermal_level, 1)
+        self.assertEqual(snap.queue_depth, 3)
+        self.assertEqual(snap.heavy_slots, 2)
+        self.assertEqual(snap.jobserver_tokens, 10)
+        self.assertEqual(snap.pressure_state, "elevated")
+        self.assertAlmostEqual(snap.swapin_mib_per_s, 12.5)
+        self.assertAlmostEqual(snap.swapout_mib_per_s, 24.0)
+        self.assertAlmostEqual(snap.swap_headroom_gib, 18.25)
+        self.assertAlmostEqual(snap.available_memory_pct, 41.5)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -38,7 +38,8 @@ run_hook() {
   shift
   local unset_args=() v
   for v in $VARS CLAUDE_ENV_FILE RESOURCE_GATE_JOBSERVER_FIFO RESOURCE_GATE_RUNTIME_DIR \
-    RESOURCE_GATE_SOCKET RESOURCE_GATE_STATUS_FILE RESOURCE_GATE_BIN XDG_RUNTIME_DIR XDG_STATE_HOME; do
+    RESOURCE_GATE_SOCKET RESOURCE_GATE_STATUS_FILE RESOURCE_GATE_BIN RESOURCE_GATE_CLASS \
+    RESOURCE_GATE_TASK_EPOCH XDG_RUNTIME_DIR XDG_STATE_HOME; do
     unset_args+=(-u "$v")
   done
   if [ -n "$file" ]; then
@@ -53,7 +54,7 @@ run_hook() {
 # Source the file the way a session's Bash does, and print one variable.
 loaded() { # file name
   (
-    for v in $VARS; do unset "$v"; done
+    for v in $VARS RESOURCE_GATE_CLASS RESOURCE_GATE_TASK_EPOCH; do unset "$v"; done
     # shellcheck disable=SC1090
     . "$1"
     printf '%s' "${!2-}"
@@ -85,14 +86,16 @@ expect "$f" CMAKE_BUILD_PARALLEL_LEVEL 3
 expect "$f" DOTNET_PROCESSOR_COUNT 3
 expect "$f" SWIFT_BUILD_JOBS 3
 expect "$f" GRADLE_OPTS "-Dorg.gradle.workers.max=3"
-check "one export line each" test "$(grep -c '^export ' "$f")" -eq "$NVARS"
+expect "$f" RESOURCE_GATE_CLASS "normal"
+check "RESOURCE_GATE_TASK_EPOCH is positive ms integer" test "$(loaded "$f" RESOURCE_GATE_TASK_EPOCH)" -gt 1000000000000
+check "one export line each" test "$(grep -c '^export ' "$f")" -eq $((NVARS + 2))
 
 # 2. Appends, keeping what the file held.
 f="$tmp/append"
 echo "export KEEP=1" >"$f"
 run_hook "$f"
 check "keeps earlier lines" has_line '^export KEEP=1$' "$f"
-check "appends after them" test "$(grep -c '^export ' "$f")" -eq $((NVARS + 1))
+check "appends after them" test "$(grep -c '^export ' "$f")" -eq $((NVARS + 3))
 
 # 3. A variable already set is left alone; the rest are set.
 f="$tmp/preset"
@@ -185,9 +188,19 @@ echo "export KEEP=1" >"$f"
 run_hook "$f" RESOURCE_GATE_BIN="$fake_rg_online"
 check "online: exits 0" test $? -eq 0
 check "online: keeps earlier lines" has_line '^export KEEP=1$' "$f"
-check "online: writes no static build limits" test "$(grep -c '^export ' "$f")" -eq 1
+expect "$f" RESOURCE_GATE_CLASS "normal"
+check "online: sets RESOURCE_GATE_TASK_EPOCH" has_line '^export RESOURCE_GATE_TASK_EPOCH=[0-9][0-9]*$' "$f"
+check "online: writes only class and epoch exports" test "$(grep -c '^export ' "$f")" -eq 3
 check "online: no MAKEFLAGS fifo" lacks_line '^export MAKEFLAGS=' "$f"
 check "online: no CARGO_BUILD_JOBS cap" lacks_line '^export CARGO_BUILD_JOBS=' "$f"
+
+# 7b. Preserves inherited RESOURCE_GATE_CLASS and RESOURCE_GATE_TASK_EPOCH.
+f="$tmp/rg-online-inherited"
+: >"$f"
+run_hook "$f" RESOURCE_GATE_BIN="$fake_rg_online" RESOURCE_GATE_CLASS=batch RESOURCE_GATE_TASK_EPOCH=1700000123456
+check "inherited: does not overwrite class" lacks_line '^export RESOURCE_GATE_CLASS=' "$f"
+check "inherited: does not overwrite epoch" lacks_line '^export RESOURCE_GATE_TASK_EPOCH=' "$f"
+check "inherited online: writes no exports" test "$(grep -c '^export ' "$f")" -eq 0
 
 # 8. When resource-gate is installed but offline or permission-denied, apply
 # the static SHARE=3 offline fallback without injecting any FIFO path.
@@ -245,7 +258,8 @@ chmod +x "$fake_rg_rt"
 f="$tmp/rg-rt"
 : >"$f"
 run_hook "$f" RESOURCE_GATE_BIN="$fake_rg_rt" RESOURCE_GATE_RUNTIME_DIR="/tmp/rg-test-rt"
-check "runtime_dir online: writes no caps" test "$(grep -c '^export ' "$f")" -eq 0
+check "runtime_dir online: no MAKEFLAGS cap" lacks_line '^export MAKEFLAGS=' "$f"
+check "runtime_dir online: writes only class and epoch" test "$(grep -c '^export ' "$f")" -eq 2
 
 echo "$passed passed, $failed failed"
 test "$failed" -eq 0

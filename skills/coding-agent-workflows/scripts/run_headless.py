@@ -39,13 +39,13 @@ with uncommitted changes, --dirty decides what a continuing worktree run does:
   new   start a new session instead of continuing.
   skip  don't run; commit or stash the checkout's work and rerun.
 
-Admission control: each session starts under `taskpolicy -c utility` on macOS,
-so the scheduler favours interactive work and everything the session starts
-inherits the class. Before it starts, the script reads the memory pressure
-level, `kern.memorystatus_vm_pressure_level`: 1 (normal) starts the run, 2
-(warning) or 4 (critical) holds it, checking again every few seconds and saying
-so on a progress line. A run already going is never stopped. A level that can't
-be read counts as 1, with a note.
+Admission control: each session starts under `taskpolicy -c utility` on macOS
+with `RESOURCE_GATE_CLASS=batch` and `RESOURCE_GATE_TASK_EPOCH=<run_start_ms>`
+exported into its environment so builds inside the session queue as batch work
+ordered by run start time. When `resource-gate` is installed and online, the
+script checks its `status --json` pressure state before starting (holding on
+pressured or critical states and checking again every few seconds); when
+`resource-gate` is absent or offline, admission proceeds immediately.
 It also reads the free space, with shutil.disk_usage, on the checkout's volume
 and on /nix, and holds the run the same way while either is below the build
 floor: the `floors.build_gb` that `git-worktree-manager disk --format json`
@@ -150,7 +150,6 @@ Examples:
 from __future__ import annotations
 
 import argparse
-import ctypes
 import datetime as dt
 import json
 import math
@@ -173,9 +172,15 @@ USAGE_LIMIT = re.compile(
 )
 RESULT_EXCERPT = 400
 TOOL_USE = re.compile(r'"type":"tool_use","id":"[^"]*","name":"([^"]+)"')
-PRESSURE_SYSCTL = b"kern.memorystatus_vm_pressure_level"
 PRESSURE_NORMAL = 1
 PRESSURE_LEVELS = frozenset({1, 2, 4})
+GATE_PRESSURE_TO_LEVEL = {
+    "normal": 1,
+    "elevated": 1,
+    "pressured": 2,
+    "critical": 4,
+}
+RESOURCE_GATE_CLASS_BATCH = "batch"
 ADMISSION_POLL_SECONDS = 5.0
 START, WAIT, GIVE_UP = "start", "wait", "give_up"
 LOCK, TAKE, LEAVE = "lock", "take", "leave"
@@ -946,37 +951,67 @@ def admission_decision(
     return GIVE_UP if timeout is not None and waited >= timeout else WAIT
 
 
-def pressure_from_sysctl(status: int, value: int) -> tuple[int, str | None]:
-    """The level a `sysctlbyname` call gave, or level 1 and a note when it gave none."""
-    if status != 0:
-        return PRESSURE_NORMAL, "memory pressure level unreadable (sysctl failed); counted as 1"
-    if value not in PRESSURE_LEVELS:
-        return PRESSURE_NORMAL, f"memory pressure level {value} is not 1, 2 or 4; counted as 1"
-    return value, None
+def pressure_from_gate_status(raw: Mapping[str, object] | None) -> tuple[int, str | None]:
+    """Map a `resource-gate status --json` payload to `(pressure_level, note)`."""
+    if not isinstance(raw, Mapping) or raw.get("online") is False:
+        return PRESSURE_NORMAL, None
+    inner = raw.get("status") if isinstance(raw.get("status"), Mapping) else raw
+    if not isinstance(inner, Mapping):
+        return PRESSURE_NORMAL, None
+    pressure = inner.get("pressure")
+    if isinstance(pressure, Mapping):
+        state = pressure.get("state")
+        if isinstance(state, str):
+            mapped = GATE_PRESSURE_TO_LEVEL.get(state.strip().lower())
+            if mapped is not None:
+                return mapped, None
+    telemetry = inner.get("telemetry")
+    if isinstance(telemetry, Mapping):
+        raw_level = telemetry.get("raw_pressure_level")
+        if isinstance(raw_level, int) and not isinstance(raw_level, bool) and raw_level in PRESSURE_LEVELS:
+            return raw_level, None
+    return PRESSURE_NORMAL, None
 
 
-def load_libc() -> ctypes.CDLL:
-    return ctypes.CDLL(None)
+def query_resource_gate_status(gate_bin: str = "resource-gate") -> Mapping[str, object] | None:
+    """Read `resource-gate status --json` when installed and online, else None."""
+    if shutil.which(gate_bin) is None:
+        return None
+    try:
+        proc = subprocess.run(
+            [gate_bin, "status", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    return json_object(proc.stdout)
 
 
 def read_pressure_level(
-    platform: str = sys.platform, load: Callable[[], object] = load_libc
+    platform: str = sys.platform,
+    read_status: Callable[[], Mapping[str, object] | None] = query_resource_gate_status,
 ) -> tuple[int, str | None]:
-    """The effect: the macOS memory pressure level and a note, or (1, a note) on any failure.
-
-    Off macOS there is no such sysctl, so there is nothing to wait for: level 1, no note.
-    """
-    if platform != "darwin":
-        return PRESSURE_NORMAL, None
+    """Read memory pressure from `resource-gate status --json` when available; default to normal."""
+    _ = platform
     try:
-        libc = load()
-        value, size = ctypes.c_int(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int))
-        status = libc.sysctlbyname(
-            PRESSURE_SYSCTL, ctypes.byref(value), ctypes.byref(size), None, ctypes.c_size_t(0)
-        )
-    except (OSError, AttributeError, ValueError, TypeError) as err:
-        return PRESSURE_NORMAL, f"memory pressure level unreadable ({err}); counted as 1"
-    return pressure_from_sysctl(status, value.value)
+        payload = read_status()
+    except OSError as err:
+        return PRESSURE_NORMAL, f"resource-gate status unreadable ({err}); counted as 1"
+    return pressure_from_gate_status(payload)
+
+
+def session_env(base_env: Mapping[str, str], *, run_start_ms: int) -> dict[str, str]:
+    """Environment for a headless child session: batch priority class and run-start task epoch."""
+    return {
+        **base_env,
+        "RESOURCE_GATE_CLASS": RESOURCE_GATE_CLASS_BATCH,
+        "RESOURCE_GATE_TASK_EPOCH": str(run_start_ms),
+    }
 
 
 @dataclass(frozen=True)
@@ -1468,6 +1503,8 @@ def session(
         kill_after_seconds=kill_after_seconds,
     )
     say(f"start   {plan.label}")
+    run_start_ms = int(time.time() * 1000)
+    child_env = session_env(os.environ, run_start_ms=run_start_ms)
     start, done = time.monotonic(), threading.Event()
     try:
         with log.open("w"):
@@ -1485,7 +1522,7 @@ def session(
     try:
         with log.open("w") as out, err_log.open("w") as err:
             proc = subprocess.run(
-                command, cwd=workdir, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                command, cwd=workdir, env=child_env, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                 check=False,
             )
         outcome.code = proc.returncode
