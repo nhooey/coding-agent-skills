@@ -80,8 +80,6 @@ append() {
   printf 'export %s=%q\n' "$1" "${current:+$current }$3" >>"$CLAUDE_ENV_FILE"
 }
 
-emit MAKEFLAGS "-j${SHARE}"
-emit CARGO_MAKEFLAGS "-j${SHARE}"
 emit CARGO_BUILD_JOBS "${SHARE}"
 emit RUST_TEST_THREADS "${SHARE}"
 emit PYTEST_XDIST_AUTO_NUM_WORKERS "${SHARE}"
