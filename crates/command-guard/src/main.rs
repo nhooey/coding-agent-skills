@@ -6,7 +6,7 @@
 //! 1. Unattended commit-only guard (when `UNATTENDED_COMMIT_ONLY=1`)
 //! 2. Tool call guard (`cd ... && git|git-marshal|plans|nix`)
 //! 3. Scratchpad guard (loose program files in temp dirs, inline/heredoc writes)
-//! 4. Heavy command gate (wraps heavy build/test commands with `resource-gate`)
+//! 4. Scoped search paths, darwin `rm` -> `/usr/bin/trash`, and `.env` write guards
 
 mod scoped_search;
 mod small_guards;
@@ -21,11 +21,11 @@ use hook_lib::hook_io::{
 };
 use hook_lib::prefs::{get, get_mode, PrefsOptions};
 use hook_lib::shell_words::{
-    is_write_redirect, parse_commands, posix_basename, posix_normpath, ParsedShell, SimpleCommand,
+    is_write_redirect, parse_commands, posix_normpath, ParsedShell, SimpleCommand,
     DEFAULT_MAX_DEPTH,
 };
 use regex::Regex;
-use serde_json::{Map, Value as JsonValue};
+use serde_json::Value as JsonValue;
 
 use crate::scoped_search::{check_scoped_search, default_canonicalize, ScopedSearchConfig};
 use crate::small_guards::{
@@ -92,20 +92,6 @@ const VALUE_OPTIONS: &[&str] = &[
     "--package",
 ];
 const INLINE_INTERPRETERS: &[&str] = &["python", "python3", "node", "ruby", "perl"];
-const HEAVY_PREFIXES: &[&[&str]] = &[
-    &["nix", "build"],
-    &["nix", "flake", "check"],
-    &["gradle"],
-    &["./gradlew"],
-    &["pytest"],
-    &["go", "test"],
-    &["go", "build"],
-    &["npm", "run", "build"],
-    &["pnpm", "build"],
-    &["swift", "build"],
-    &["swift", "test"],
-    &["bazel"],
-];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CheckResult {
@@ -117,14 +103,12 @@ struct CheckResult {
 
 struct DispatchContext<'a> {
     unattended: bool,
-    has_resource_gate: bool,
     is_darwin: bool,
     workflows_enabled: bool,
     shell_hygiene_enabled: bool,
     macos_enabled: bool,
     tool_call_mode: &'static str,
     scratchpad_mode: &'static str,
-    heavy_gate_mode: &'static str,
     scoped_search_mode: &'static str,
     scoped_search_allow: Vec<String>,
     s6a_mode: &'static str,
@@ -140,7 +124,6 @@ struct DispatchContext<'a> {
 struct DispatchOutcome {
     response: Option<JsonValue>,
     findings: Vec<CheckResult>,
-    rewritten: bool,
 }
 
 // ---- check 1: unattended commit-only guard
@@ -622,89 +605,6 @@ fn check_scratchpad(parsed: &ParsedShell, ctx: &DispatchContext<'_>) -> Option<C
     None
 }
 
-// ---- check 4: heavy command gate
-
-fn matches_heavy_prefix(words: &[String]) -> bool {
-    let Some(first) = words.first() else {
-        return false;
-    };
-    if posix_basename(first) == "resource-gate" {
-        return false;
-    }
-    for &prefix in HEAVY_PREFIXES {
-        if words.len() < prefix.len() {
-            continue;
-        }
-        let head_match =
-            first == prefix[0] || (prefix[0] != "./gradlew" && posix_basename(first) == prefix[0]);
-        if head_match
-            && words[1..prefix.len()]
-                .iter()
-                .map(String::as_str)
-                .eq(prefix[1..].iter().copied())
-        {
-            return true;
-        }
-    }
-    false
-}
-
-fn shell_single_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\"'\"'"))
-}
-
-fn wrap_heavy_command(command: &str, parsed: &ParsedShell) -> String {
-    let stripped = command.trim();
-    let is_simple = parsed.commands.len() == 1
-        && parsed.commands[0].redirections.is_empty()
-        && parsed.commands[0].env.is_empty()
-        && parsed.commands[0].wrappers.is_empty()
-        && parsed.heredocs.is_empty()
-        && !stripped.contains('\n')
-        && !stripped.contains('\r');
-    if is_simple {
-        format!("resource-gate run -- {stripped}")
-    } else {
-        format!(
-            "resource-gate run -- bash -c {}",
-            shell_single_quote(stripped)
-        )
-    }
-}
-
-fn check_heavy_gate(
-    parsed: &ParsedShell,
-    event: &HookEvent,
-    has_resource_gate: bool,
-    mode: &'static str,
-) -> Option<Map<String, JsonValue>> {
-    if !has_resource_gate || mode == "off" {
-        return None;
-    }
-    let command = event.command.as_deref()?;
-    if parsed
-        .commands
-        .iter()
-        .any(|c| c.argv0() == "resource-gate" || c.wrappers.iter().any(|w| w == "resource-gate"))
-    {
-        return None;
-    }
-    let has_heavy = parsed
-        .commands
-        .iter()
-        .any(|c| c.depth == 0 && matches_heavy_prefix(&c.words));
-    if !has_heavy {
-        return None;
-    }
-    let mut updated = event.tool_input.clone();
-    let cmd_key = event.command_key.as_deref().unwrap_or("command");
-    updated.insert(
-        cmd_key.to_string(),
-        JsonValue::String(wrap_heavy_command(command, parsed)),
-    );
-    Some(updated)
-}
-
 // ---- dispatcher core
 
 fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
@@ -712,7 +612,6 @@ fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
         return DispatchOutcome {
             response: None,
             findings: Vec::new(),
-            rewritten: false,
         };
     }
 
@@ -729,13 +628,11 @@ fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
             return DispatchOutcome {
                 response: resp,
                 findings: vec![cr],
-                rewritten: false,
             };
         }
         return DispatchOutcome {
             response: None,
             findings: Vec::new(),
-            rewritten: false,
         };
     }
 
@@ -743,14 +640,12 @@ fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
         return DispatchOutcome {
             response: None,
             findings: Vec::new(),
-            rewritten: false,
         };
     }
     let Some(command) = event.command.as_deref() else {
         return DispatchOutcome {
             response: None,
             findings: Vec::new(),
-            rewritten: false,
         };
     };
 
@@ -824,15 +719,9 @@ fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
         return DispatchOutcome {
             response: make_decision(event, "block", &combined, None),
             findings,
-            rewritten: false,
         };
     }
 
-    let updated_input = if ctx.workflows_enabled {
-        check_heavy_gate(&parsed, event, ctx.has_resource_gate, ctx.heavy_gate_mode)
-    } else {
-        None
-    };
     let reminds: Vec<&CheckResult> = findings.iter().filter(|f| f.mode == "remind").collect();
     let combined_remind = reminds
         .iter()
@@ -840,23 +729,13 @@ fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
         .collect::<Vec<_>>()
         .join("\n");
 
-    let rewritten = updated_input.is_some();
-    let response = if !reminds.is_empty() || rewritten {
-        make_decision(
-            event,
-            if reminds.is_empty() { "off" } else { "remind" },
-            &combined_remind,
-            updated_input,
-        )
+    let response = if !reminds.is_empty() {
+        make_decision(event, "remind", &combined_remind, None)
     } else {
         None
     };
 
-    DispatchOutcome {
-        response,
-        findings,
-        rewritten,
-    }
+    DispatchOutcome { response, findings }
 }
 
 // ---- thin I/O shell
@@ -879,13 +758,6 @@ fn has_any_skill(roots: &[PathBuf], names: &[&str]) -> bool {
     roots
         .iter()
         .any(|root| names.iter().any(|name| root.join(name).is_dir()))
-}
-
-fn has_binary_on_path(name: &str) -> bool {
-    let Some(path_var) = env::var_os("PATH") else {
-        return false;
-    };
-    env::split_paths(&path_var).any(|dir| dir.join(name).is_file())
 }
 
 fn has_project_marker_fs(folder: &str) -> bool {
@@ -993,14 +865,12 @@ fn main() {
 
     let ctx = DispatchContext {
         unattended,
-        has_resource_gate: has_binary_on_path("resource-gate"),
         is_darwin: cfg!(target_os = "macos"),
         workflows_enabled,
         shell_hygiene_enabled,
         macos_enabled,
         tool_call_mode: get_mode(WORKFLOWS_SKILL, "Tool call guard", &prefs_opts, "block"),
         scratchpad_mode: get_mode(SCRATCHPAD_SKILL, "Scratchpad guard", &prefs_opts, "remind"),
-        heavy_gate_mode: get_mode(WORKFLOWS_SKILL, "Heavy command gate", &prefs_opts, "remind"),
         scoped_search_mode: get_mode(
             SHELL_HYGIENE_SKILL,
             "Scoped search paths",
@@ -1037,18 +907,6 @@ fn main() {
             finding.mode,
             finding.mode,
             &finding.message,
-            None,
-        );
-        log_decision(&entry, Some(&home), None, None);
-    }
-    if outcome.rewritten {
-        let entry = build_log_entry(
-            &event,
-            "heavy-command-gate",
-            WORKFLOWS_SKILL,
-            ctx.heavy_gate_mode,
-            "rewrite",
-            "Wrapped heavy command with resource-gate run --",
             None,
         );
         log_decision(&entry, Some(&home), None, None);
@@ -1103,14 +961,12 @@ mod tests {
     fn default_ctx(has_marker: &dyn Fn(&str) -> bool) -> DispatchContext<'_> {
         DispatchContext {
             unattended: false,
-            has_resource_gate: false,
             is_darwin: true,
             workflows_enabled: true,
             shell_hygiene_enabled: true,
             macos_enabled: true,
             tool_call_mode: "block",
             scratchpad_mode: "remind",
-            heavy_gate_mode: "remind",
             scoped_search_mode: "block",
             scoped_search_allow: Vec::new(),
             s6a_mode: "remind",
@@ -1226,86 +1082,48 @@ mod tests {
     }
 
     #[test]
-    fn heavy_command_gate_rewrites_claude_and_antigravity() {
+    fn heavy_build_commands_pass_through_unmodified() {
         let no_marker = |_: &str| false;
-        let mut ctx = default_ctx(&no_marker);
-        ctx.has_resource_gate = true;
+        let ctx = default_ctx(&no_marker);
 
-        let out_claude = dispatch(&claude_bash("pytest tests/"), &ctx);
-        assert!(out_claude.rewritten);
-        assert_eq!(
-            out_claude.response.unwrap(),
-            json!({
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "allow",
-                    "updatedInput": {"command": "resource-gate run -- pytest tests/"}
-                }
-            })
-        );
+        for command in [
+            "pytest tests/",
+            "nix build",
+            "nix flake check",
+            "nix flake check && echo done",
+            "cargo test",
+            "go test ./...",
+            "gradle test",
+            "npm run build",
+            "pnpm build",
+            "swift build",
+            "FOO=1 nix flake check",
+            "time nix build",
+        ] {
+            let out_claude = dispatch(&claude_bash(command), &ctx);
+            assert!(
+                out_claude.response.is_none(),
+                "Claude Bash `{command}` should pass through unmodified, got {:?}",
+                out_claude.response
+            );
+            let out_agy = dispatch(&agy_cmd(command), &ctx);
+            assert!(
+                out_agy.response.is_none(),
+                "Antigravity `{command}` should pass through unmodified, got {:?}",
+                out_agy.response
+            );
+        }
 
-        let out_agy = dispatch(&agy_cmd("nix flake check && echo done"), &ctx);
-        assert!(out_agy.rewritten);
-        assert!(
-            out_agy.response.unwrap()["hookSpecificOutput"]["updatedInput"]["CommandLine"]
-                .as_str()
-                .unwrap()
-                .starts_with("resource-gate run -- bash -c ")
-        );
-
-        let out_already = dispatch(&claude_bash("resource-gate run -- pytest"), &ctx);
-        assert!(out_already.response.is_none());
-
-        // Chained `cd sub && nix build` (with tool_call_mode=remind so it is not blocked first)
+        // Safety/hygiene guards remain active without rewriting the command.
         let mut ctx_remind = default_ctx(&no_marker);
-        ctx_remind.has_resource_gate = true;
         ctx_remind.tool_call_mode = "remind";
-        let out_cd_claude = dispatch(&claude_bash("cd sub && nix build"), &ctx_remind);
-        assert!(out_cd_claude.rewritten);
-        assert_eq!(
-            out_cd_claude.response.unwrap()["hookSpecificOutput"]["updatedInput"]["command"],
-            "resource-gate run -- bash -c 'cd sub && nix build'"
-        );
-        let out_cd_agy = dispatch(&agy_cmd("cd sub && nix build"), &ctx_remind);
-        assert!(out_cd_agy.rewritten);
-        assert_eq!(
-            out_cd_agy.response.unwrap()["hookSpecificOutput"]["updatedInput"]["CommandLine"],
-            "resource-gate run -- bash -c 'cd sub && nix build'"
-        );
-
-        // Leading env assignment and wrapper (`FOO=1 nix flake check`, `time nix build`)
-        let out_env_claude = dispatch(&claude_bash("FOO=1 nix flake check"), &ctx);
-        assert!(out_env_claude.rewritten);
-        assert_eq!(
-            out_env_claude.response.unwrap()["hookSpecificOutput"]["updatedInput"]["command"],
-            "resource-gate run -- bash -c 'FOO=1 nix flake check'"
-        );
-        let out_env_agy = dispatch(&agy_cmd("FOO=1 nix flake check"), &ctx);
-        assert!(out_env_agy.rewritten);
-        assert_eq!(
-            out_env_agy.response.unwrap()["hookSpecificOutput"]["updatedInput"]["CommandLine"],
-            "resource-gate run -- bash -c 'FOO=1 nix flake check'"
-        );
-
-        let out_time_claude = dispatch(&claude_bash("time nix build"), &ctx);
-        assert!(out_time_claude.rewritten);
-        assert_eq!(
-            out_time_claude.response.unwrap()["hookSpecificOutput"]["updatedInput"]["command"],
-            "resource-gate run -- bash -c 'time nix build'"
-        );
-        let out_time_agy = dispatch(&agy_cmd("time nix build"), &ctx);
-        assert!(out_time_agy.rewritten);
-        assert_eq!(
-            out_time_agy.response.unwrap()["hookSpecificOutput"]["updatedInput"]["CommandLine"],
-            "resource-gate run -- bash -c 'time nix build'"
-        );
-
-        // Chained command already wrapped with resource-gate must not double-wrap
-        let out_cd_already = dispatch(
-            &claude_bash("cd sub && resource-gate run -- nix build"),
-            &ctx_remind,
-        );
-        assert!(!out_cd_already.rewritten);
+        let out_cd = dispatch(&claude_bash("cd sub && nix build"), &ctx_remind);
+        let resp = out_cd.response.unwrap();
+        assert!(resp["hookSpecificOutput"].get("updatedInput").is_none());
+        assert!(resp["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .contains("[remind:"));
     }
 
     #[derive(serde::Deserialize)]

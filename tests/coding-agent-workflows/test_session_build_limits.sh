@@ -22,7 +22,7 @@ check() { # description, then a command that succeeds when the test passes
   fi
 }
 
-VARS="MAKEFLAGS CARGO_MAKEFLAGS CARGO_BUILD_JOBS RUST_TEST_THREADS
+VARS="CARGO_BUILD_JOBS RUST_TEST_THREADS
 PYTEST_XDIST_AUTO_NUM_WORKERS JAVA_TOOL_OPTIONS GOMAXPROCS GOFLAGS
 npm_config_jobs UV_CONCURRENT_BUILDS CMAKE_BUILD_PARALLEL_LEVEL
 DOTNET_PROCESSOR_COUNT SWIFT_BUILD_JOBS GRADLE_OPTS"
@@ -37,9 +37,10 @@ run_hook() {
   local file=$1
   shift
   local unset_args=() v
-  for v in $VARS CLAUDE_ENV_FILE RESOURCE_GATE_JOBSERVER_FIFO RESOURCE_GATE_RUNTIME_DIR \
-    RESOURCE_GATE_SOCKET RESOURCE_GATE_STATUS_FILE RESOURCE_GATE_BIN RESOURCE_GATE_CLASS \
-    RESOURCE_GATE_TASK_EPOCH XDG_RUNTIME_DIR XDG_STATE_HOME; do
+  for v in $VARS MAKEFLAGS CARGO_MAKEFLAGS CLAUDE_ENV_FILE RESOURCE_GATE_JOBSERVER_FIFO \
+    RESOURCE_GATE_RUNTIME_DIR RESOURCE_GATE_SOCKET RESOURCE_GATE_STATUS_FILE \
+    RESOURCE_GATE_BIN RESOURCE_GATE_CLASS RESOURCE_GATE_TASK_EPOCH \
+    XDG_RUNTIME_DIR XDG_STATE_HOME; do
     unset_args+=(-u "$v")
   done
   if [ -n "$file" ]; then
@@ -72,8 +73,8 @@ f="$tmp/all"
 : >"$f"
 run_hook "$f"
 check "exits 0" test $? -eq 0
-expect "$f" MAKEFLAGS "-j3"
-expect "$f" CARGO_MAKEFLAGS "-j3"
+check "never exports static MAKEFLAGS" lacks_line '^export MAKEFLAGS=' "$f"
+check "never exports static CARGO_MAKEFLAGS" lacks_line '^export CARGO_MAKEFLAGS=' "$f"
 expect "$f" CARGO_BUILD_JOBS 3
 expect "$f" RUST_TEST_THREADS 3
 expect "$f" PYTEST_XDIST_AUTO_NUM_WORKERS 3
@@ -100,14 +101,15 @@ check "appends after them" test "$(grep -c '^export ' "$f")" -eq $((NVARS + 3))
 # 3. A variable already set is left alone; the rest are set.
 f="$tmp/preset"
 : >"$f"
-run_hook "$f" MAKEFLAGS=-j99 JAVA_TOOL_OPTIONS=-Xmx1g CARGO_BUILD_JOBS=8 \
+run_hook "$f" JAVA_TOOL_OPTIONS=-Xmx1g CARGO_BUILD_JOBS=8 \
   GOMAXPROCS=8 npm_config_jobs=8 UV_CONCURRENT_BUILDS=8 \
   CMAKE_BUILD_PARALLEL_LEVEL=8 DOTNET_PROCESSOR_COUNT=8 SWIFT_BUILD_JOBS=8
-for v in MAKEFLAGS JAVA_TOOL_OPTIONS CARGO_BUILD_JOBS GOMAXPROCS npm_config_jobs \
+for v in JAVA_TOOL_OPTIONS CARGO_BUILD_JOBS GOMAXPROCS npm_config_jobs \
   UV_CONCURRENT_BUILDS CMAKE_BUILD_PARALLEL_LEVEL DOTNET_PROCESSOR_COUNT SWIFT_BUILD_JOBS; do
   check "no $v line" lacks_line "^export $v=" "$f"
 done
-check "CARGO_MAKEFLAGS still set" has_line '^export CARGO_MAKEFLAGS=' "$f"
+check "no static MAKEFLAGS" lacks_line '^export MAKEFLAGS=' "$f"
+check "no static CARGO_MAKEFLAGS" lacks_line '^export CARGO_MAKEFLAGS=' "$f"
 expect "$f" RUST_TEST_THREADS 3
 
 # 4. GOFLAGS and GRADLE_OPTS are appended to, keeping their options, and an
@@ -137,7 +139,6 @@ printf '# Preferences\n\n- Share: 5\n' >"$tmp/home5/.agents/skills/$prefs_name"
 f="$tmp/share-user"
 : >"$f"
 run_hook "$f" HOME="$tmp/home5"
-expect "$f" MAKEFLAGS "-j5"
 expect "$f" CARGO_BUILD_JOBS 5
 expect "$f" GOFLAGS "-p=5"
 expect "$f" GRADLE_OPTS "-Dorg.gradle.workers.max=5"
@@ -221,8 +222,8 @@ f="$tmp/rg-offline"
 : >"$f"
 run_hook "$f" RESOURCE_GATE_BIN="$fake_rg_offline" XDG_STATE_HOME="$tmp/xdg-state"
 check "offline: exits 0" test $? -eq 0
-expect "$f" MAKEFLAGS "-j3"
-expect "$f" CARGO_MAKEFLAGS "-j3"
+check "offline: no MAKEFLAGS export" lacks_line '^export MAKEFLAGS=' "$f"
+check "offline: no CARGO_MAKEFLAGS export" lacks_line '^export CARGO_MAKEFLAGS=' "$f"
 expect "$f" CARGO_BUILD_JOBS 3
 check "offline: no fifo path in MAKEFLAGS" lacks_line 'jobserver-auth=fifo:' "$f"
 
@@ -240,7 +241,7 @@ chmod +x "$fake_rg_eperm"
 f="$tmp/rg-eperm"
 : >"$f"
 run_hook "$f" RESOURCE_GATE_BIN="$fake_rg_eperm"
-expect "$f" MAKEFLAGS "-j3"
+check "eperm: no MAKEFLAGS export" lacks_line '^export MAKEFLAGS=' "$f"
 expect "$f" CARGO_BUILD_JOBS 3
 
 # 9. RESOURCE_GATE_RUNTIME_DIR is passed through to the resource-gate probe.
