@@ -57,7 +57,7 @@ Claude Code supports native MCP Channels push notifications for `agentelegraph`;
 
 ## Hooks plugin (`coding-agent-skills-hooks`)
 
-- **`session-build-limits.sh` (`SessionStart`):** appends `export` lines to `CLAUDE_ENV_FILE` (exits 0 silently if unset); advertises the `resource-gate` jobserver FIFO through `MAKEFLAGS` and `CARGO_MAKEFLAGS` when present, otherwise reads `- Share: <N>` from `coding-agent-session-build-limits.preferences.md`.
+- **`session-build-limits.sh` (`SessionStart`):** skips static worker caps when `resource-gate` is installed and online; otherwise appends static offline-fallback `export` lines (using `- Share: <N>` from `coding-agent-session-build-limits.preferences.md`, default `3`) to `CLAUDE_ENV_FILE` (exits 0 silently if unset).
   Not active under `--bare`; avoid duplicate `settings.json` hooks.
 - **`heavy-command-gate.sh` (`PreToolUse` on `Bash`):** wraps heavy build and test commands (`nix build`, `nix flake check`, `gradle`, `./gradlew`, `pytest`, `go test`, `go build`, `npm run build`, `pnpm build`, `swift build`, `swift test`, `bazel`) with `resource-gate run -- ...` when `resource-gate` is on `PATH` and the command is not already wrapped; passes light commands and missing-binary environments through untouched.
 - **`unattended-commit-only-guard.sh` (`PreToolUse` on `Bash|run_command`):** active exclusively when `UNATTENDED_COMMIT_ONLY=1` is set; deterministically rejects `rm`, `git push`, `gh`, `secretspec`, `op`, and `sudo` invocations (including compound commands) with safe local alternatives, and exits immediately as a no-op when unset or not `1`.

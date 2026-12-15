@@ -37,15 +37,16 @@ run_hook() {
   local file=$1
   shift
   local unset_args=() v
-  for v in $VARS CLAUDE_ENV_FILE RESOURCE_GATE_JOBSERVER_FIFO XDG_RUNTIME_DIR XDG_STATE_HOME; do
+  for v in $VARS CLAUDE_ENV_FILE RESOURCE_GATE_JOBSERVER_FIFO RESOURCE_GATE_RUNTIME_DIR \
+    RESOURCE_GATE_SOCKET RESOURCE_GATE_STATUS_FILE RESOURCE_GATE_BIN XDG_RUNTIME_DIR XDG_STATE_HOME; do
     unset_args+=(-u "$v")
   done
   if [ -n "$file" ]; then
     env "${unset_args[@]}" HOME="$tmp/nohome" CLAUDE_PROJECT_DIR="$tmp/noproject" \
-      CLAUDE_ENV_FILE="$file" "$@" bash "$hook"
+      RESOURCE_GATE_BIN=/nonexistent-resource-gate CLAUDE_ENV_FILE="$file" "$@" bash "$hook"
   else
     env "${unset_args[@]}" HOME="$tmp/nohome" CLAUDE_PROJECT_DIR="$tmp/noproject" \
-      "$@" bash "$hook"
+      RESOURCE_GATE_BIN=/nonexistent-resource-gate "$@" bash "$hook"
   fi
 }
 
@@ -166,49 +167,85 @@ for how in unset empty; do
   check "$how: writes nothing" test -z "$(find "$box" -mindepth 2 -print)"
 done
 
-# 7. When the resource-gate jobserver FIFO exists as a named pipe, MAKEFLAGS
-# and CARGO_MAKEFLAGS advertise it instead of static -j<share>, preserving
-# any already-set value and falling back when the path is missing or not a FIFO.
-fifo_explicit="$tmp/explicit.fifo"
-mkfifo "$fifo_explicit"
-f="$tmp/fifo-explicit"
-: >"$f"
-run_hook "$f" RESOURCE_GATE_JOBSERVER_FIFO="$fifo_explicit"
-expect "$f" MAKEFLAGS "--jobserver-auth=fifo:$fifo_explicit"
-expect "$f" CARGO_MAKEFLAGS "--jobserver-auth=fifo:$fifo_explicit"
-expect "$f" CARGO_BUILD_JOBS 3
+# 7. When resource-gate is installed and online, skip all static SHARE=3
+# exports and never inject sandbox-unreadable jobserver FIFO paths.
+fake_rg_online="$tmp/fake-resource-gate-online"
+cat >"$fake_rg_online" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = "status" ] && [ "$2" = "--json" ]; then
+  printf '{"online": true, "status": {"daemon_pid": 123}}\n'
+  exit 0
+fi
+exit 1
+EOF
+chmod +x "$fake_rg_online"
 
-mkdir -p "$tmp/xdg-run/resource-gate"
-fifo_runtime="$tmp/xdg-run/resource-gate/jobserver.fifo"
-mkfifo "$fifo_runtime"
-f="$tmp/fifo-runtime"
-: >"$f"
-run_hook "$f" XDG_RUNTIME_DIR="$tmp/xdg-run"
-expect "$f" MAKEFLAGS "--jobserver-auth=fifo:$fifo_runtime"
-expect "$f" CARGO_MAKEFLAGS "--jobserver-auth=fifo:$fifo_runtime"
+f="$tmp/rg-online"
+echo "export KEEP=1" >"$f"
+run_hook "$f" RESOURCE_GATE_BIN="$fake_rg_online"
+check "online: exits 0" test $? -eq 0
+check "online: keeps earlier lines" has_line '^export KEEP=1$' "$f"
+check "online: writes no static build limits" test "$(grep -c '^export ' "$f")" -eq 1
+check "online: no MAKEFLAGS fifo" lacks_line '^export MAKEFLAGS=' "$f"
+check "online: no CARGO_BUILD_JOBS cap" lacks_line '^export CARGO_BUILD_JOBS=' "$f"
+
+# 8. When resource-gate is installed but offline or permission-denied, apply
+# the static SHARE=3 offline fallback without injecting any FIFO path.
+fake_rg_offline="$tmp/fake-resource-gate-offline"
+cat >"$fake_rg_offline" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = "status" ] && [ "$2" = "--json" ]; then
+  printf '{"online": false, "permission_denied": false, "status": null}\n'
+  exit 0
+fi
+exit 1
+EOF
+chmod +x "$fake_rg_offline"
 
 mkdir -p "$tmp/xdg-state/resource-gate"
-fifo_state="$tmp/xdg-state/resource-gate/jobserver.fifo"
-mkfifo "$fifo_state"
-f="$tmp/fifo-state"
+mkfifo "$tmp/xdg-state/resource-gate/jobserver.fifo"
+f="$tmp/rg-offline"
 : >"$f"
-run_hook "$f" XDG_STATE_HOME="$tmp/xdg-state"
-expect "$f" MAKEFLAGS "--jobserver-auth=fifo:$fifo_state"
-expect "$f" CARGO_MAKEFLAGS "--jobserver-auth=fifo:$fifo_state"
-
-not_a_fifo="$tmp/regular-file"
-: >"$not_a_fifo"
-f="$tmp/fifo-regular"
-: >"$f"
-run_hook "$f" RESOURCE_GATE_JOBSERVER_FIFO="$not_a_fifo"
+run_hook "$f" RESOURCE_GATE_BIN="$fake_rg_offline" XDG_STATE_HOME="$tmp/xdg-state"
+check "offline: exits 0" test $? -eq 0
 expect "$f" MAKEFLAGS "-j3"
 expect "$f" CARGO_MAKEFLAGS "-j3"
+expect "$f" CARGO_BUILD_JOBS 3
+check "offline: no fifo path in MAKEFLAGS" lacks_line 'jobserver-auth=fifo:' "$f"
 
-f="$tmp/fifo-preset"
+fake_rg_eperm="$tmp/fake-resource-gate-eperm"
+cat >"$fake_rg_eperm" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = "status" ] && [ "$2" = "--json" ]; then
+  printf '{"online": false, "permission_denied": true, "status": null}\n'
+  exit 0
+fi
+exit 1
+EOF
+chmod +x "$fake_rg_eperm"
+
+f="$tmp/rg-eperm"
 : >"$f"
-run_hook "$f" RESOURCE_GATE_JOBSERVER_FIFO="$fifo_explicit" MAKEFLAGS="-j9"
-check "fifo keeps preset MAKEFLAGS" lacks_line '^export MAKEFLAGS=' "$f"
-expect "$f" CARGO_MAKEFLAGS "--jobserver-auth=fifo:$fifo_explicit"
+run_hook "$f" RESOURCE_GATE_BIN="$fake_rg_eperm"
+expect "$f" MAKEFLAGS "-j3"
+expect "$f" CARGO_BUILD_JOBS 3
+
+# 9. RESOURCE_GATE_RUNTIME_DIR is passed through to the resource-gate probe.
+fake_rg_rt="$tmp/fake-resource-gate-rt"
+cat >"$fake_rg_rt" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = "status" ] && [ "$2" = "--json" ] && [ "${RESOURCE_GATE_RUNTIME_DIR:-}" = "/tmp/rg-test-rt" ]; then
+  printf '{"online": true}\n'
+  exit 0
+fi
+printf '{"online": false}\n'
+EOF
+chmod +x "$fake_rg_rt"
+
+f="$tmp/rg-rt"
+: >"$f"
+run_hook "$f" RESOURCE_GATE_BIN="$fake_rg_rt" RESOURCE_GATE_RUNTIME_DIR="/tmp/rg-test-rt"
+check "runtime_dir online: writes no caps" test "$(grep -c '^export ' "$f")" -eq 0
 
 echo "$passed passed, $failed failed"
 test "$failed" -eq 0
