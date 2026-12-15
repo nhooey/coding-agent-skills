@@ -140,15 +140,25 @@ FAKE_MANAGER = textwrap.dedent(
     if command == "sweep" and env.get("FAKE_MANAGER_SWEEP_MOVES"):
         os.rename(env["FAKE_MANAGER_SWEEP_MOVES"], env["FAKE_MANAGER_SWEEP_MOVES"] + ".gone")
     new_reason = None
+    new_wt_path = ""
     if command == "new":
         branch = args[1]
-        wt_path = opt("--path")
+        new_wt_path = (
+            opt("--path")
+            or env.get("FAKE_MANAGER_WORKTREE_PATH")
+            or os.path.join(
+                os.path.dirname(os.getcwd()),
+                os.path.basename(os.getcwd()) + ".worktrees",
+                branch.replace("/", "-"),
+            )
+        )
         from_ref = opt("--from", "HEAD")
         who = opt("--who", "stub")
         new_reason = f"{{who}} since 2026-12-09T00:00:00Z"
         if code == 0:
+            os.makedirs(os.path.dirname(new_wt_path), exist_ok=True)
             res = subprocess.run(
-                ["git", "worktree", "add", "--lock", "--reason", new_reason, "-b", branch, wt_path, from_ref],
+                ["git", "worktree", "add", "--lock", "--reason", new_reason, "-b", branch, new_wt_path, from_ref],
                 capture_output=True, text=True,
             )
             if res.returncode != 0:
@@ -177,7 +187,7 @@ FAKE_MANAGER = textwrap.dedent(
                 print(res.stderr, file=sys.stderr)
                 sys.exit(res.returncode)
     replies = {{
-        "new": {{"schema": 1, "command": "new", "worktree": opt("--path", ""), "branch": args[1] if len(args) > 1 else "",
+        "new": {{"schema": 1, "command": "new", "worktree": new_wt_path, "branch": args[1] if len(args) > 1 else "",
                  "from": opt("--from", "HEAD"), "reason": new_reason or ""}},
         "claim": {{"schema": 1, "command": "claim", "worktree": opt("--worktree", os.getcwd()),
                    "reason": claim_reason or "", "already_held": False}},
@@ -1118,7 +1128,8 @@ class Runs(unittest.TestCase):
         self.assertEqual([c[1][0] for c in calls], ["disk", "sweep", "new", "release", "finish"])
         self.assertEqual(calls[0], (str(self.alpha), DISK_CALL))
         self.assertEqual(calls[1], (str(self.alpha), SWEEP_CALL))
-        self.assertEqual(calls[2][1][:6], ["new", "headless/t1", "--from", "HEAD", "--path", wt])
+        self.assertEqual(calls[2][1][:5], ["new", "headless/t1", "--from", "HEAD", "--allow-name"])
+        self.assertNotIn("--path", calls[2][1])
         self.assertEqual(calls[3], (str(self.alpha), ["release", "--worktree", wt, "--format", "json"]))
         self.assertEqual(calls[4], (str(self.alpha), ["finish", "--format", "json", wt]))
         self.assertEqual(self.outcome("alpha")["cleanup"],
@@ -1681,29 +1692,32 @@ class AgainstTheBinary(unittest.TestCase):
 
     def test_a_run_that_changed_nothing_has_its_worktree_finished(self):
         code, outcome = self.run_main()
+        wt = Path(outcome["workdir"])
         self.assertEqual(code, 0)
-        self.assertEqual(outcome["cleanup"], f"git-worktree-manager finish --format json {self.wt}: exit 0")
+        self.assertEqual(outcome["cleanup"], f"git-worktree-manager finish --format json {wt}: exit 0")
         self.assertIn("git-worktree-manager sweep: exit 0", " ".join(outcome["notes"]))
-        self.assertFalse(self.wt.exists())
+        self.assertFalse(wt.exists())
         self.assertFalse(self.has_branch())
         self.assertTrue((self.home / "state" / "git-worktree-manager").is_dir(),
                         "the program's state is under the test's own XDG_STATE_HOME")
 
     def test_a_run_that_committed_has_its_worktree_kept_and_cleaned(self):
         code, outcome = self.run_main(mode="commit-build")
+        wt = Path(outcome["workdir"])
         self.assertEqual(code, 0)
-        self.assertEqual(outcome["cleanup"], f"git-worktree-manager clean --format json {self.wt}: exit 0")
-        self.assertTrue((self.wt / "work.txt").is_file())
-        self.assertFalse((self.wt / "build" / "out.o").exists(), "its build output is deleted")
+        self.assertEqual(outcome["cleanup"], f"git-worktree-manager clean --format json {wt}: exit 0")
+        self.assertTrue((wt / "work.txt").is_file())
+        self.assertFalse((wt / "build" / "out.o").exists(), "its build output is deleted")
         self.assertTrue(self.has_branch())
 
     def test_a_run_that_left_changes_is_kept_with_the_programs_reasons(self):
         code, outcome = self.run_main(mode="dirty")
+        wt = Path(outcome["workdir"])
         self.assertEqual(code, 0)
         self.assertEqual(outcome["cleanup"],
-                         f"git-worktree-manager finish --format json {self.wt}: kept the worktree: "
+                         f"git-worktree-manager finish --format json {wt}: kept the worktree: "
                          "uncommitted: 1 uncommitted paths: scratch.txt")
-        self.assertTrue((self.wt / "scratch.txt").is_file())
+        self.assertTrue((wt / "scratch.txt").is_file())
 
     def test_a_run_that_changed_nothing_ahead_of_origin_is_kept_as_not_landed_and_cleaned(self):
         (self.app / "local.txt").write_text("not pushed\n")
@@ -1711,56 +1725,62 @@ class AgainstTheBinary(unittest.TestCase):
         git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "local",
             cwd=self.app)
         code, outcome = self.run_main(mode="build")
+        wt = Path(outcome["workdir"])
         self.assertEqual(code, 0)
         self.assertEqual(outcome["cleanup"],
-                         f"git-worktree-manager finish --format json {self.wt}: kept the worktree: "
+                         f"git-worktree-manager finish --format json {wt}: kept the worktree: "
                          "not-landed: HEAD is not merged into refs/remotes/origin/main (local-only); "
-                         f"then git-worktree-manager clean --format json {self.wt}: exit 0")
-        self.assertTrue((self.wt / "local.txt").is_file(), "the worktree stays")
-        self.assertFalse((self.wt / "build" / "out.o").exists(), "its build output is deleted")
+                         f"then git-worktree-manager clean --format json {wt}: exit 0")
+        self.assertTrue((wt / "local.txt").is_file(), "the worktree stays")
+        self.assertFalse((wt / "build" / "out.o").exists(), "its build output is deleted")
         self.assertTrue(self.has_branch())
 
     def test_a_sweep_while_the_session_runs_leaves_its_locked_worktree(self):
         git("config", "worktreeManager.idle", "0s", cwd=self.app)
         code, outcome = self.run_main(mode="sweep", env={"FAKE_CLAUDE_SWEEP_IN": str(self.app)})
+        wt = Path(outcome["workdir"])
         self.assertEqual(code, 0)
-        session = json.loads((self.record / "app.worktrees_headless-t1.json").read_text())
+        session = json.loads((self.record / f"{wt.parent.name}_{wt.name}.json").read_text())
         self.assertEqual((session["sweep_exit"], session["left"]), (0, True))
         lock = session["status_lock"]
         self.assertEqual((lock["who"], lock["pid"], lock["alive"]),
                          (f"headless t1 pid {os.getpid()}", os.getpid(), True))
         self.assertIn(lock["reason"], (f"{lock['who']} since {lock['since']}",
                                        f"{lock['who']} since {lock['since'].replace('Z', '+00:00')}"))
-        self.assertEqual(outcome["cleanup"], f"git-worktree-manager finish --format json {self.wt}: exit 0",
+        self.assertEqual(outcome["cleanup"], f"git-worktree-manager finish --format json {wt}: exit 0",
                          "once unlocked, nothing else kept it")
-        self.assertFalse(self.wt.exists())
+        self.assertFalse(wt.exists())
 
     def test_a_rerun_takes_over_a_lock_whose_runner_is_gone_by_status(self):
-        self.assertEqual(self.run_main("--keep-worktree")[0], 0)
+        first_code, first = self.run_main("--keep-worktree")
+        self.assertEqual(first_code, 0)
+        wt = Path(first["workdir"])
         left = f"headless t1 pid {dead_pid()} since 2026-11-19T07:00:00+00:00"
-        git("worktree", "lock", "--reason", left, str(self.wt), cwd=self.app)
+        git("worktree", "lock", "--reason", left, str(wt), cwd=self.app)
         code, outcome = self.run_main()
         self.assertEqual(code, 0)
         self.assertIn(f"took over the lock an earlier run of this job left: {left}", outcome["notes"])
-        self.assertEqual(outcome["cleanup"], f"git-worktree-manager finish --format json {self.wt}: exit 0")
-        self.assertFalse(self.wt.exists())
+        self.assertEqual(outcome["cleanup"], f"git-worktree-manager finish --format json {wt}: exit 0")
+        self.assertFalse(wt.exists())
 
     def test_a_rerun_takes_over_a_lock_whose_pid_a_later_process_has_by_status(self):
         # A live pid, this process's, in a lock taken long before it started: the program's
         # `status` says the lock's process is gone, though the pid alone would say it runs.
-        self.assertEqual(self.run_main("--keep-worktree")[0], 0)
+        first_code, first = self.run_main("--keep-worktree")
+        self.assertEqual(first_code, 0)
+        wt = Path(first["workdir"])
         reused = f"headless t1 pid {os.getpid()} since 2000-01-01T00:00:00+00:00"
-        git("worktree", "lock", "--reason", reused, str(self.wt), cwd=self.app)
+        git("worktree", "lock", "--reason", reused, str(wt), cwd=self.app)
         self.assertTrue(run_headless.pid_alive(os.getpid()))
         with mock.patch.dict(os.environ, self.env):
-            status = subprocess.run([MANAGER, "status", "--format", "json", str(self.wt)], cwd=self.app,
+            status = subprocess.run([MANAGER, "status", "--format", "json", str(wt)], cwd=self.app,
                                     capture_output=True, text=True)
-        self.assertIs(run_headless.status_lock_alive(status.stdout, str(self.wt)), False)
+        self.assertIs(run_headless.status_lock_alive(status.stdout, str(wt)), False)
         code, outcome = self.run_main()
         self.assertEqual(code, 0)
         self.assertIn(f"took over the lock an earlier run of this job left: {reused}", outcome["notes"])
-        self.assertEqual(outcome["cleanup"], f"git-worktree-manager finish --format json {self.wt}: exit 0")
-        self.assertFalse(self.wt.exists())
+        self.assertEqual(outcome["cleanup"], f"git-worktree-manager finish --format json {wt}: exit 0")
+        self.assertFalse(wt.exists())
 
     def test_disk_gives_the_floor_the_runner_reads(self):
         code, plan = self.run_main("--dry-run", env={"WORKTREE_MANAGER_FLOOR_BUILD_GB": "123"})
@@ -1768,6 +1788,157 @@ class AgainstTheBinary(unittest.TestCase):
         self.assertEqual(Path(plan["worktree_manager"]).name, MANAGER)
         self.assertNotIn("no build floor", " ".join(plan.get("notes") or []))
         self.assertEqual(self.run_main("--dry-run")[1]["build_floor_gb"], 70.0)
+
+
+class LayoutAgnosticWorktreeAllocationTest(unittest.TestCase):
+    def test_workspace_slug_encodes_slashes_as_double_dash(self):
+        self.assertEqual(run_headless.workspace_slug("headless/t1"), "headless--t1")
+        self.assertEqual(run_headless.workspace_slug("feat/a/b"), "feat--a--b")
+        self.assertEqual(run_headless.workspace_slug("plain"), "plain")
+
+    def test_resolve_workspaces_root_prefers_cli_over_env(self):
+        self.assertEqual(
+            run_headless.resolve_workspaces_root(Path("/cli/ws"), {"WORKSPACES_ROOT": "/env/ws"}),
+            Path("/cli/ws"),
+        )
+        self.assertEqual(
+            run_headless.resolve_workspaces_root(None, {"WORKSPACES_ROOT": "/env/ws"}),
+            Path("/env/ws"),
+        )
+        self.assertIsNone(run_headless.resolve_workspaces_root(None, {"WORKSPACES_ROOT": "   "}))
+        self.assertIsNone(run_headless.resolve_workspaces_root(None, {}))
+
+    def test_worktree_path_supports_explicit_workspaces_root_and_neutral_fallback(self):
+        checkout = Path("/srv/repos/app")
+        self.assertEqual(
+            run_headless.worktree_path(checkout, "t1", workspaces_root=Path("/srv/workspaces")),
+            Path("/srv/workspaces/app/headless--t1"),
+        )
+        self.assertEqual(
+            run_headless.worktree_path(checkout, "t1"),
+            Path("/srv/repos/app.worktrees/headless-t1"),
+        )
+
+    def test_new_args_omits_path_when_delegating_to_manager(self):
+        self.assertEqual(
+            run_headless.new_args("headless/t1", None, "headless t1 pid 1"),
+            ("new", "headless/t1", "--from", "HEAD", "--allow-name", "--who", "headless t1 pid 1", "--format", "json"),
+        )
+        self.assertEqual(
+            run_headless.new_args("headless/t1", Path("/srv/ws/app/headless--t1"), "headless t1 pid 1"),
+            (
+                "new",
+                "headless/t1",
+                "--from",
+                "HEAD",
+                "--allow-name",
+                "--path",
+                "/srv/ws/app/headless--t1",
+                "--who",
+                "headless t1 pid 1",
+                "--format",
+                "json",
+            ),
+        )
+
+    def test_existing_worktree_for_branch_parses_porcelain(self):
+        porcelain = (
+            "worktree /srv/repos/app\n"
+            "HEAD 1111111\n"
+            "branch refs/heads/main\n\n"
+            "worktree /srv/custom/app/headless--t1\n"
+            "HEAD 2222222\n"
+            "branch refs/heads/headless/t1\n"
+        )
+        self.assertEqual(
+            run_headless.existing_worktree_for_branch(porcelain, "headless/t1"),
+            Path("/srv/custom/app/headless--t1"),
+        )
+        self.assertIsNone(run_headless.existing_worktree_for_branch(porcelain, "headless/other"))
+
+    def test_delegates_worktree_path_to_git_worktree_manager_new(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            repo = base / "repo" / "app"
+            repo.mkdir(parents=True)
+            git("init", "-q", "-b", "main", cwd=repo)
+            (repo / "README.md").write_text("hello\n")
+            git("add", "README.md", cwd=repo)
+            git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init", cwd=repo)
+
+            record, logs, bin_dir = base / "record", base / "logs", base / "bin"
+            record.mkdir()
+            bin_dir.mkdir()
+            for name, template in (("claude", FAKE_CLAUDE), (MANAGER, FAKE_MANAGER)):
+                script = bin_dir / name
+                script.write_text(template.format(python=sys.executable))
+                script.chmod(0o755)
+
+            allocated = base / "manager-allocated" / "app" / "headless--t1"
+            env = {
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                "FAKE_CLAUDE_RECORD": str(record),
+                "FAKE_MANAGER_WORKTREE_PATH": str(allocated),
+            }
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, env):
+                os.environ.pop("ANTHROPIC_API_KEY", None)
+                os.environ.pop("WORKSPACES_ROOT", None)
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    rc = run_headless.main(
+                        ["--prompt", "check", "--job", "t1", "--progress-every", "0",
+                         "--no-admission", "--log-dir", str(logs), str(repo)],
+                        find_program=lambda _: str(bin_dir / MANAGER),
+                        platform="linux",
+                        free=lambda _: 500 * 10**9,
+                    )
+            self.assertEqual(rc, 0)
+            outcome = json.loads(out.getvalue())
+            self.assertEqual(Path(outcome["workdir"]), allocated)
+            self.assertTrue((allocated / ".git").exists())
+            calls = [json.loads(line)[1] for line in (record / "manager.jsonl").read_text().splitlines()]
+            new_call = next(c for c in calls if c[0] == "new")
+            self.assertNotIn("--path", new_call)
+            self.assertEqual(calls[-1], ["finish", "--format", "json", str(allocated)])
+
+    def test_workspaces_root_flag_and_env_override_without_manager(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            repo = base / "repo" / "app"
+            repo.mkdir(parents=True)
+            git("init", "-q", "-b", "main", cwd=repo)
+            (repo / "README.md").write_text("hello\n")
+            git("add", "README.md", cwd=repo)
+            git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init", cwd=repo)
+
+            ws_root = base / "custom-ws"
+            expected_wt = ws_root / "app" / "headless--t1"
+
+            # Dry-run honors WORKSPACES_ROOT env var.
+            with mock.patch.dict(os.environ, {"WORKSPACES_ROOT": str(ws_root)}):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    rc = run_headless.main(
+                        ["--dry-run", "--no-admission", "--job", "t1", "--prompt", "check", str(repo)],
+                        find_program=lambda _: None,
+                    )
+                self.assertEqual(rc, 0)
+                self.assertEqual(Path(json.loads(buf.getvalue())["workdir"]), expected_wt)
+
+            # ensure_worktree creates and reuses at <workspaces_root>/<repo>/headless--<job>.
+            wt, notes, held = run_headless.ensure_worktree(
+                repo, "t1", "headless t1 pid 1 since 2026-01-01T00:00:00Z", workspaces_root=ws_root
+            )
+            self.assertEqual(wt, expected_wt)
+            self.assertTrue((expected_wt / ".git").exists())
+            self.assertIsNotNone(held)
+            self.assertTrue(any(str(expected_wt) in n for n in notes))
+
+            wt2, notes2, _ = run_headless.ensure_worktree(
+                repo, "t1", "headless t1 pid 2 since 2026-01-01T00:00:00Z"
+            )
+            self.assertEqual(wt2, expected_wt)
+            self.assertTrue(any(f"reused {expected_wt}" in n for n in notes2))
 
 
 if __name__ == "__main__":

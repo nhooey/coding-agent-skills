@@ -11,7 +11,7 @@ Launch headless commands directly from a shell call (backgrounded when run from 
 ## Core workflow
 
 1. **Isolate in a git worktree by default.**
-   Create `<checkout>.worktrees/headless-<job>` on branch `headless/<job>` from `HEAD` (or use the harness's worktree flag) so the run never collides with uncommitted edits or an interactive session.
+   Create a worktree on branch `headless/<job>` from `HEAD` — delegating to `git-worktree-manager new` when installed, or using `--workspaces-root` / `WORKSPACES_ROOT` (`<root>/<repo>/headless--<job>`), falling back to `<checkout>.worktrees/headless-<job>` — so the run never collides with uncommitted edits or an interactive session.
    Run directly in the checkout only when it is clean and idle.
 2. **Load the checkout's environment.**
    For a checkout with an `.envrc`, run under `direnv exec <workdir>`.
@@ -32,10 +32,10 @@ Launch headless commands directly from a shell call (backgrounded when run from 
 
 ## Discovering checkouts and fanning out
 
-List checkouts under `~/git`, newest commit by the user first:
+List checkouts under a root folder, newest commit by the user first:
 
 ```bash
-find ~/git -maxdepth 4 -name .git -type d -prune | sed 's|/.git$||' | while read -r d; do
+find <repos-root> -maxdepth 5 -name .git -type d -prune | sed 's|/.git$||' | while read -r d; do
   t=$(git -C "$d" log -1 --format=%ct --author="$(git config user.email)" 2>/dev/null) && [ -n "$t" ] && echo "$t $d"
 done | sort -rn | head -20 | cut -d' ' -f2-
 ```

@@ -57,7 +57,7 @@ agy --resume "${conversation_id}" -i "<initial prompt>"
 Load the `conversations` skill to rename, list, tag, archive, or delete existing conversations.
 For peer coordination, instruct the initial prompt to load `agentelegraph`, register under the exact conversation title, and use Antigravity's waiting mode.
 Never launch `agy` directly with `--cwd` set to a brand-new git worktree path: Antigravity CLI blocks on an interactive folder-trust prompt for every new worktree path.
-Instead, launch `agy` in the repository's already-trusted main checkout and have it create and operate on its isolated worktree under `../<repo>.worktrees/<branch>`.
+Instead, launch `agy` in the repository's already-trusted main checkout and have it create and operate on an isolated linked worktree (via `git-worktree-manager new` or `../<repo>.worktrees/<branch>`).
 
 ## Automating remote-agent setup in `tmux`
 

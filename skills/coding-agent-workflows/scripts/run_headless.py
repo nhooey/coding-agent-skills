@@ -12,8 +12,12 @@ it once per checkout, as many at a time as it likes, for example:
 
 Where the session works (--where):
   worktree  (default) a git worktree of the checkout's HEAD, on the branch
-            headless/<job>, at <checkout>.worktrees/headless-<job> beside it, so
-            the run doesn't touch a working tree someone is using.
+            headless/<job>. When `git-worktree-manager` is on the PATH and
+            --workspaces-root / WORKSPACES_ROOT is unset, allocation is
+            delegated to `git-worktree-manager new` (using the user's
+            configured layout). With --workspaces-root / WORKSPACES_ROOT, the
+            worktree lives at <workspaces-root>/<repo>/headless--<job>. Without
+            either, it falls back to <checkout>.worktrees/headless-<job>.
   checkout  the checkout itself.
 
 Which session it starts from (--session):
@@ -52,8 +56,8 @@ isn't a finite number of GB above 0 counts as none.
   --admission-timeout M  give up after M minutes of waiting, with status skipped
 
 Locking: when `git-worktree-manager` is on the PATH, the run's worktree is
-made locked with `git-worktree-manager new <branch> --from HEAD --path <dir>
---who "headless <job> pid <pid>"`, reused worktrees are claimed with
+made locked with `git-worktree-manager new <branch> --from HEAD --allow-name
+[--path <dir>] --who "headless <job> pid <pid>"`, reused worktrees are claimed with
 `git-worktree-manager claim --who "headless <job> pid <pid>" --worktree <dir>`,
 and the lock is released at the end (including on Ctrl-C, exceptions and
 --keep-worktree) with `git-worktree-manager release --worktree <dir>`. Without
@@ -139,8 +143,8 @@ Exit status:
        command exits 255, so a fan-out through xargs stops there by itself.
 
 Examples:
-  run_headless.py --dry-run --prompt 'Fix the failing tests' ~/git/app
-  run_headless.py --job tidy --prompt-file prompt.md --timeout 30 ~/git/app
+  run_headless.py --dry-run --prompt 'Fix the failing tests' ~/projects/app
+  run_headless.py --job tidy --prompt-file prompt.md --timeout 30 ~/projects/app
 """
 
 from __future__ import annotations
@@ -188,6 +192,7 @@ ETA_LINE = re.compile(
 ETA_UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600}
 STATUS_EVERY_SECONDS = 10.0
 FLOOR_KEY = "WORKTREE_MANAGER_FLOOR_BUILD_GB"
+WORKSPACES_ROOT_KEY = "WORKSPACES_ROOT"
 DEFAULT_BUILD_FLOOR_GB = 70.0
 GB = 10**9
 NIX_VOLUME = Path("/nix")
@@ -217,7 +222,31 @@ def newest_session(checkout: Path, projects_root: Path = PROJECTS_ROOT) -> Path 
     return max(sessions, key=lambda p: p.stat().st_mtime, default=None)
 
 
-def worktree_path(checkout: Path, job: str) -> Path:
+def workspace_slug(branch: str) -> str:
+    """Encode a branch name as a single-segment workspace slug (`/` -> `--`)."""
+    return branch.replace("/", "--")
+
+
+def resolve_workspaces_root(cli_value: Path | None, env: Mapping[str, str]) -> Path | None:
+    """Resolve an explicit workspaces root from `--workspaces-root` or `WORKSPACES_ROOT`."""
+    if cli_value is not None:
+        return cli_value.expanduser()
+    raw = env.get(WORKSPACES_ROOT_KEY, "").strip()
+    return Path(raw).expanduser() if raw else None
+
+
+def worktree_path(
+    checkout: Path, job: str, *, workspaces_root: Path | None = None
+) -> Path:
+    """Fallback or explicit linked worktree path for `checkout` and `job`.
+
+    When `workspaces_root` is given, places the worktree at
+    `<workspaces_root>/<checkout.name>/<slug>` with `/` in the branch name
+    encoded as `--`. Otherwise falls back neutrally to
+    `<checkout>.worktrees/headless-<job>`.
+    """
+    if workspaces_root is not None:
+        return workspaces_root / checkout.name / workspace_slug(branch_name(job))
     return checkout.parent / f"{checkout.name}.worktrees" / f"headless-{job}"
 
 
@@ -395,9 +424,32 @@ def lock_reason(job: str, pid: int, epoch: float) -> str:
     return f"{who_for(job, pid)} since {iso(epoch)}"
 
 
-def new_args(branch: str, path: Path, who: str) -> tuple[str, ...]:
-    """The `git-worktree-manager new` arguments that create and lock a worktree in one step."""
-    return ("new", branch, "--from", "HEAD", "--path", str(path), "--who", who, *JSON_FORMAT)
+def new_args(branch: str, path: Path | None, who: str) -> tuple[str, ...]:
+    """The `git-worktree-manager new` arguments that create and lock a worktree in one step.
+
+    Omits `--path` when `path` is None so `git-worktree-manager` allocates the
+    worktree according to the user's own configuration.
+    """
+    path_args = ("--path", str(path)) if path is not None else ()
+    return ("new", branch, "--from", "HEAD", "--allow-name", *path_args, "--who", who, *JSON_FORMAT)
+
+
+def reported_worktree(stdout: str) -> Path | None:
+    """The `worktree` path a `new` JSON reply reports, or None."""
+    worktree = report_of(stdout).get("worktree")
+    return Path(worktree) if isinstance(worktree, str) and worktree else None
+
+
+def existing_worktree_for_branch(porcelain: str, branch: str) -> Path | None:
+    """Path of an existing worktree checked out on `refs/heads/<branch>`, from porcelain output."""
+    target_ref = f"refs/heads/{branch}"
+    blocks = (block.splitlines() for block in porcelain.strip().split("\n\n") if block.strip())
+    for lines in blocks:
+        wt_line = next((line for line in lines if line.startswith("worktree ")), None)
+        br_line = next((line for line in lines if line.startswith("branch ")), None)
+        if wt_line and br_line and br_line.removeprefix("branch ") == target_ref:
+            return Path(wt_line.removeprefix("worktree "))
+    return None
 
 
 def claim_args(path: Path, who: str) -> tuple[str, ...]:
@@ -565,39 +617,50 @@ def last_line(text: str) -> str:
 
 
 def ensure_worktree(checkout: Path, job: str, reason: str,
-                    program: str | None = None, *, who: str | None = None) -> tuple[Path, tuple[str, ...], Held | None]:
+                    program: str | None = None, *, who: str | None = None,
+                    workspaces_root: Path | None = None) -> tuple[Path, tuple[str, ...], Held | None]:
     """Create (or reuse, on a rerun of the same job) the run's worktree, locked with `reason`.
-    Uses `git-worktree-manager new` / `claim` when the program is on the PATH, falling back to
-    `git worktree add --lock` when it is not or when the branch already exists."""
-    path, branch = worktree_path(checkout, job), branch_name(job)
+    Delegates path allocation to `git-worktree-manager new` when installed and
+    `workspaces_root` is unset, uses `--path` when `workspaces_root` is explicit,
+    and falls back to `git worktree add --lock` when the manager is absent or fails."""
+    fallback_path, branch = worktree_path(checkout, job, workspaces_root=workspaces_root), branch_name(job)
     worker = who or reason.partition(" since ")[0]
-    if (path / ".git").exists():
-        notes, held = lock_reused(checkout, path, job, reason, program, who=worker)
-        return path, (f"reused {path}", *notes), held
-    path.parent.mkdir(parents=True, exist_ok=True)
+    listed = git("worktree", "list", "--porcelain", cwd=checkout)
+    existing = existing_worktree_for_branch(listed.stdout, branch) if listed.returncode == 0 else None
+    reused = existing if existing is not None and (existing / ".git").exists() else (
+        fallback_path if (fallback_path / ".git").exists() else None
+    )
+    if reused is not None:
+        notes, held = lock_reused(checkout, reused, job, reason, program, who=worker)
+        return reused, (f"reused {reused}", *notes), held
     has_branch = git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", cwd=checkout)
     fallback_notes: tuple[str, ...] = ()
     if program is not None and has_branch.returncode != 0:
-        call = new_args(branch, path, worker)
+        explicit_path = fallback_path if workspaces_root is not None else None
+        if explicit_path is not None:
+            explicit_path.parent.mkdir(parents=True, exist_ok=True)
+        call = new_args(branch, explicit_path, worker)
         code, out, err = run_program(program, call, checkout)
         if code == 0:
+            allocated = reported_worktree(out) or fallback_path
             actual = reported_reason(out)
             if actual is None:
                 try:
-                    actual = worktree_lock(path) or reason
+                    actual = worktree_lock(allocated) or reason
                 except LockUnreadable:
                     actual = reason
-            return path, (f"created {path} on {branch}",), Held(path, actual)
+            return allocated, (f"created {allocated} on {branch}",), Held(allocated, actual)
         failed = "; ".join(" ".join(step.split()) for step in failed_steps(out))
         fallback_notes = (f"{program_note(call, code, failed or err)}; fell back to git worktree add",)
+    fallback_path.parent.mkdir(parents=True, exist_ok=True)
     lock = ("--lock", "--reason", reason)
     if has_branch.returncode == 0:
-        out = git("worktree", "add", *lock, str(path), branch, cwd=checkout)
+        out = git("worktree", "add", *lock, str(fallback_path), branch, cwd=checkout)
     else:
-        out = git("worktree", "add", *lock, "-b", branch, str(path), "HEAD", cwd=checkout)
+        out = git("worktree", "add", *lock, "-b", branch, str(fallback_path), "HEAD", cwd=checkout)
     if out.returncode != 0:
         raise RuntimeError(f"git worktree add failed: {out.stderr.strip()}")
-    return path, (*fallback_notes, f"created {path} on {branch}"), Held(path, reason)
+    return fallback_path, (*fallback_notes, f"created {fallback_path} on {branch}"), Held(fallback_path, reason)
 
 
 def release_note(checkout: Path, held: Held, program: str | None = None) -> str | None:
@@ -1181,7 +1244,8 @@ def plan_for(
     checkout: Path, label: str, prompt: str, args: argparse.Namespace, platform: str = sys.platform
 ) -> Plan:
     resume = newest_session(checkout, args.projects_root) if args.session == "continue" else None
-    workdir = worktree_path(checkout, args.job) if args.where == "worktree" else checkout
+    workspaces_root = getattr(args, "workspaces_root", None)
+    workdir = worktree_path(checkout, args.job, workspaces_root=workspaces_root) if args.where == "worktree" else checkout
     notes, skip = [], None
     dirty = uncommitted(checkout) if args.where == "worktree" and resume else []
     if dirty:
@@ -1264,7 +1328,7 @@ def run(
             note = release_note(Path(plan.checkout), held, program)
             if note:
                 say(f"warning {plan.label}: {note}")
-    made_worktree = args.where == "worktree" and (Path(plan.workdir) / ".git").exists()
+    made_worktree = args.where == "worktree" and (Path(outcome.workdir) / ".git").exists()
     if made_worktree and outcome.status != "skipped":
         try:
             ahead = commits_ahead(Path(outcome.checkout), Path(outcome.workdir))
@@ -1362,7 +1426,11 @@ def prepare(
     try:
         if args.where == "worktree":
             reason = lock_reason(args.job, os.getpid(), time.time())
-            workdir, notes, held = ensure_worktree(checkout, args.job, reason, program)
+            workdir, notes, held = ensure_worktree(
+                checkout, args.job, reason, program,
+                workspaces_root=getattr(args, "workspaces_root", None),
+            )
+            outcome.workdir = str(workdir)
             outcome.notes.extend(notes)
         else:
             workdir, held = checkout, None
@@ -1507,6 +1575,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                         "to free, with status skipped (default: wait as long as it takes)")
     p.add_argument("--keep-worktree", action="store_true",
                    help="leave this run's worktree as it ends, and sweep no landed ones before it")
+    p.add_argument("--workspaces-root", type=Path,
+                   help="place linked worktrees under <dir>/<repo>/headless--<job> "
+                        f"(env: {WORKSPACES_ROOT_KEY}); omit to let {PROGRAM} decide or "
+                        "fall back to <checkout>.worktrees/headless-<job>")
     p.add_argument("--admission-poll", type=float, default=ADMISSION_POLL_SECONDS,
                    help=argparse.SUPPRESS)
     p.add_argument("--projects-root", type=Path, default=PROJECTS_ROOT, help=argparse.SUPPRESS)
@@ -1543,6 +1615,7 @@ def main(
     `git-worktree-manager`; tests pass them rather than patching the module."""
     read = read or (lambda: read_pressure_level(platform))
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    args.workspaces_root = resolve_workspaces_root(args.workspaces_root, os.environ)
     if os.environ.get("ANTHROPIC_API_KEY") and not args.allow_api_key and not args.dry_run:
         print("ANTHROPIC_API_KEY is set, so `claude -p` would bill the API instead of your "
               "subscription. Unset it, or pass --allow-api-key.", file=sys.stderr)
@@ -1596,7 +1669,7 @@ def main(
                            log=log, projects_root=args.projects_root)
     outcome = run(plan, args, status, read, disk, program)
     status(outcome.status, ended=time.time(),
-           final={"session_id": outcome.session_id, "turns": outcome.turns})
+           final={"session_id": outcome.session_id, "turns": outcome.turns, "workdir": outcome.workdir})
     first = outcome.result.splitlines()[0][:120] if outcome.result else ""
     turns = f" ({outcome.turns} turns)" if outcome.turns is not None else ""
     cleanup = f" [{outcome.cleanup}]" if outcome.cleanup else ""

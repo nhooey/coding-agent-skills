@@ -86,14 +86,23 @@ class DirtyMainCheckoutGuardCoreTests(unittest.TestCase):
         def fake_guard(_mode: str, _repo_dir: str) -> tuple[int, str]:
             return (0, "")
 
-        event = edit_event("/repos/app.worktrees/feat-x/src/lib.rs", cwd="/repos/app")
-        is_dir = lambda p: p in ("/repos/app", "/repos/app.worktrees/feat-x/src")
-        self.assertIsNone(
-            guard.decide(event, mode="remind", fallback_cwd="/repos/app", is_dir=is_dir, run_guard=fake_guard)
-        )
-        self.assertIsNone(
-            guard.decide(event, mode="block", fallback_cwd="/repos/app", is_dir=is_dir, run_guard=fake_guard)
-        )
+        for wt_file, wt_dir, repo_dir in (
+            ("/repos/app.worktrees/feat-x/src/lib.rs", "/repos/app.worktrees/feat-x/src", "/repos/app"),
+            (
+                "/workspaces/app/feat--x/src/lib.rs",
+                "/workspaces/app/feat--x/src",
+                "/repos/app",
+            ),
+        ):
+            with self.subTest(wt_file=wt_file):
+                event = edit_event(wt_file, cwd=repo_dir)
+                is_dir = lambda p, r=repo_dir, w=wt_dir: p in (r, w)
+                self.assertIsNone(
+                    guard.decide(event, mode="remind", fallback_cwd=repo_dir, is_dir=is_dir, run_guard=fake_guard)
+                )
+                self.assertIsNone(
+                    guard.decide(event, mode="block", fallback_cwd=repo_dir, is_dir=is_dir, run_guard=fake_guard)
+                )
 
     def test_older_binary_without_guard_degrades_silently(self) -> None:
         for rc, stderr in (

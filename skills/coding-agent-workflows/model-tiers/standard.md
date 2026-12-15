@@ -23,10 +23,10 @@ Checking files across another repository without a shell `for` loop:
 
 ```bash
 # Before
-for f in ~/git/github/owner/skills/skills/*/SKILL.md; do head -3 "$f" | tail -1; done
+for f in ~/projects/skills/skills/*/SKILL.md; do head -3 "$f" | tail -1; done
 
 # After
-git -C ~/git/github/owner/skills grep --line-number '^description:' -- 'skills/*/SKILL.md'
+git -C ~/projects/skills grep --line-number '^description:' -- 'skills/*/SKILL.md'
 ```
 
 Running allowlisted tools under `BypassSandbox: true` as standalone single commands with directory flags and bare binary names:
