@@ -401,19 +401,6 @@ class Status(unittest.TestCase):
             self.assertEqual([p.name for p in Path(tmp).iterdir()], ["x.status.json"])
 
 
-class FakeLibc:
-    """Stands in for libc: sysctlbyname writes `value` through the pointer, returns `status`."""
-
-    def __init__(self, value: int, status: int = 0):
-        self.value, self.status, self.asked = value, status, None
-
-    def sysctlbyname(self, name, oldp, oldlenp, newp, newlen):
-        import ctypes
-        self.asked = name
-        ctypes.cast(oldp, ctypes.POINTER(ctypes.c_int))[0] = self.value
-        return self.status
-
-
 class Admission(unittest.TestCase):
     def test_decision_is_a_function_of_level_and_time_waited(self):
         decide = run_headless.admission_decision
@@ -429,19 +416,50 @@ class Admission(unittest.TestCase):
         self.assertEqual(run_headless.taskpolicy_prefix("darwin"), ["taskpolicy", "-c", "utility"])
         self.assertEqual(run_headless.taskpolicy_prefix("linux"), [])
 
-    def test_reading_the_level_through_sysctlbyname(self):
-        libc = FakeLibc(4)
-        self.assertEqual(run_headless.read_pressure_level("darwin", lambda: libc), (4, None))
-        self.assertEqual(libc.asked, b"kern.memorystatus_vm_pressure_level")
-        self.assertEqual(run_headless.read_pressure_level("linux", lambda: libc), (1, None))
+    def test_reading_the_level_from_resource_gate_status(self):
+        self.assertEqual(
+            run_headless.read_pressure_level(
+                "darwin",
+                lambda: {"online": True, "status": {"pressure": {"state": "critical"}}},
+            ),
+            (4, None),
+        )
+        self.assertEqual(
+            run_headless.read_pressure_level(
+                "darwin",
+                lambda: {"online": True, "status": {"pressure": {"state": "pressured"}}},
+            ),
+            (2, None),
+        )
+        self.assertEqual(
+            run_headless.read_pressure_level(
+                "darwin",
+                lambda: {"online": True, "status": {"pressure": {"state": "normal"}}},
+            ),
+            (1, None),
+        )
+        self.assertEqual(
+            run_headless.read_pressure_level("linux", lambda: {"online": False, "status": None}),
+            (1, None),
+        )
+        self.assertEqual(run_headless.read_pressure_level("darwin", lambda: None), (1, None))
 
     def test_any_failure_to_read_counts_as_level_one_with_a_note(self):
         def broken():
-            raise OSError("no libc")
-        for load in (broken, lambda: FakeLibc(2, status=-1), lambda: FakeLibc(3), lambda: object()):
-            level, note = run_headless.read_pressure_level("darwin", load)
-            self.assertEqual(level, 1)
-            self.assertIn("counted as 1", note)
+            raise OSError("status unavailable")
+
+        level, note = run_headless.read_pressure_level("darwin", broken)
+        self.assertEqual(level, 1)
+        self.assertIn("counted as 1", note)
+
+    def test_session_env_exports_batch_class_and_run_start_epoch(self):
+        env = run_headless.session_env(
+            {"PATH": "/usr/bin", "RESOURCE_GATE_CLASS": "normal", "RESOURCE_GATE_TASK_EPOCH": "100"},
+            run_start_ms=1700000123456,
+        )
+        self.assertEqual(env["RESOURCE_GATE_CLASS"], "batch")
+        self.assertEqual(env["RESOURCE_GATE_TASK_EPOCH"], "1700000123456")
+        self.assertEqual(env["PATH"], "/usr/bin")
 
     def test_waits_until_the_level_drops_then_starts(self):
         levels, now, slept = iter([2, 4, 2, 1]), [0.0], []

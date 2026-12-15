@@ -23,6 +23,26 @@ set -u
 
 [ -n "${CLAUDE_ENV_FILE:-}" ] || exit 0
 
+emit() { # name value
+  [ -n "${!1:-}" ] && return 0
+  printf 'export %s=%q\n' "$1" "$2" >>"$CLAUDE_ENV_FILE"
+}
+
+current_epoch_ms() {
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import time; print(int(time.time() * 1000))' 2>/dev/null && return 0
+  fi
+  if command -v perl >/dev/null 2>&1; then
+    perl -MTime::HiRes=time -e 'printf "%d\n", time() * 1000' 2>/dev/null && return 0
+  fi
+  printf '%s000\n' "$(date +%s)"
+}
+
+emit RESOURCE_GATE_CLASS "normal"
+if [ -z "${RESOURCE_GATE_TASK_EPOCH:-}" ]; then
+  emit RESOURCE_GATE_TASK_EPOCH "$(current_epoch_ms)"
+fi
+
 resource_gate_online() {
   local bin="${RESOURCE_GATE_BIN:-resource-gate}"
   command -v "$bin" >/dev/null 2>&1 || return 1
@@ -48,11 +68,6 @@ for prefs in "${HOME:-}/.agents/skills/$name" "${CLAUDE_PROJECT_DIR:-}/.agents/s
     fi
   done <"$prefs"
 done
-
-emit() { # name value
-  [ -n "${!1:-}" ] && return 0
-  printf 'export %s=%q\n' "$1" "$2" >>"$CLAUDE_ENV_FILE"
-}
 
 # append name option-prefix value: add the option to a variable of
 # space-separated options, unless an option with that prefix is already in it.
