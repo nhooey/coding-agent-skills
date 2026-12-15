@@ -31,8 +31,8 @@ Update the queue from open browser review and todo items and reconcile whenever 
 
 ## Running the program
 
-Requires `declarative-tab-groups` ([nhooey/chrome-extension-declarative-tab-groups](https://github.com/nhooey/chrome-extension-declarative-tab-groups)), `gh`, and `bb` (or `nix shell nixpkgs#babashka --command bb`) on `PATH`.
-Run `bb --config <skill-dir>/scripts/bb.edn --main review-queue.main ...` with the queue on stdin (see [`../model-tiers/standard.md`](../model-tiers/standard.md) for the full default flags).
+Requires `declarative-tab-groups` ([nhooey/chrome-extension-declarative-tab-groups](https://github.com/nhooey/chrome-extension-declarative-tab-groups)) and `gh` on `PATH`.
+Run `declarative-tab-groups review-queue ...` with the queue on stdin or a file path (see [`../model-tiers/standard.md`](../model-tiers/standard.md) for the full default flags).
 
 The program queries `gh` to drop finished PRs/issues and expand open stacks, chunks by topic (combining single-item topics into `mixed`), checks `declarative-tab-groups get --group <title> --json` (printing `:unchanged true` if identical), announces, calls `declarative-tab-groups set --group <title> --create-window --json -- <urls...>`, and notifies via `terminal-notifier` (fallback `osascript`) + `afplay`.
 Exit codes: `0` success, `1` runtime/extension failure (`:failure`), `2` invalid CLI option.

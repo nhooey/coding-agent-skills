@@ -318,22 +318,6 @@
           checks.python-tests = testCheck "python";
           checks.shell-tests = testCheck "shell";
 
-          # The review queue's ordering, chunking, input checks and edges, with
-          # no gh or browser: `bb test` in the skill's tests, on its scripts and
-          # its SKILL.md.
-          checks.review-queue-in-browser =
-            pkgs.runCommand "review-queue-in-browser-tests" { nativeBuildInputs = [ pkgs.babashka ]; }
-              "cd ${
-                lib.fileset.toSource {
-                  root = ./.;
-                  fileset = lib.fileset.unions [
-                    ./skills/coding-agent-browser-workflows/SKILL.md
-                    ./skills/coding-agent-browser-workflows/scripts
-                    ./tests/coding-agent-browser-workflows
-                  ];
-                }
-              }/tests/coding-agent-browser-workflows && bb test && touch $out";
-
           # `nix fmt` runs nixfmt over `.nix`, shfmt over `.sh`, yamlfmt over
           # `.yaml` / `.yml`, and markdown-sentence-per-line over `.md`; the
           # module also surfaces a `checks.${system}.treefmt` so `nix flake

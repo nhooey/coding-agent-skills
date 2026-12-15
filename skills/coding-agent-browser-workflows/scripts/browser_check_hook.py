@@ -4,8 +4,8 @@
 A Claude Code hook, run by browser-check-hook.sh with the hook's JSON input on
 stdin, for three entries told apart by the event and the tool name:
 
-- PostToolUse on Bash: a command that runs `which_browser.py` with a marker
-  (not `--list`, `resolve` or `wake`) notes that the session checked its
+- PostToolUse on Bash: a command that runs `declarative-tab-groups which` with
+  a marker (not `--list` or `resolve`) notes that the session checked its
   browser.
 - PostToolUse on `select_browser` and `switch_browser`: clears the session's
   record, since the session may now drive another browser.
@@ -13,10 +13,10 @@ stdin, for three entries told apart by the event and the tool name:
   `computer`, `form_input`, `javascript_tool`, `file_upload`,
   `tabs_create_mcp`) with no live check: at the setting `remind` the call runs
   and the session is told to load `coding-agent-browser-selection` and run
-  `which_browser.py`; at `deny` the call is denied with that as the reason; at
-  `off` nothing. Either comes once per record, so at `deny` the second attempt
-  passes and a session that can't run the script isn't locked out. Every other
-  Claude in Chrome tool passes.
+  `declarative-tab-groups which`; at `deny` the call is denied with that as the
+  reason; at `off` nothing. Either comes once per record, so at `deny` the
+  second attempt passes and a session that can't run the command isn't locked
+  out. Every other Claude in Chrome tool passes.
 
 The record is `$CLAUDE_PLUGIN_DATA/browser-check/<session id>.json`, holding
 when the session last checked and when it was last caught. Each expires after
@@ -55,26 +55,29 @@ PAGE_ACTING = frozenset(
     {"navigate", "computer", "form_input", "javascript_tool", "file_upload", "tabs_create_mcp", "browser_batch"}
 )
 SWITCHING = frozenset({"select_browser", "switch_browser"})
-# The script as the command run: first in the line or after a `;`, `&`, `|` or `(`, or a Python's
-# operand; never an argument of `cat`, `sed` or `grep` reading it.
+# `declarative-tab-groups which <marker>` as the command run: first in the line
+# or after a `;`, `&`, `|` or `(`; never an argument of `cat`, `sed`, `grep` or
+# `echo`.
 CHECK_RUN = re.compile(
-    r"""(?:^|[;&|(]|\bpython3?(?:\s+-\S+)*)\s*["']?[^\s"';&|()]*which_browser\.py["']?(?![\w.])""",
+    r"""(?:^|[;&|(])\s*["']?[^\s"';&|()]*declarative-tab-groups["']?\s+['"]?which['"]?(?=\s+\S)""",
     re.MULTILINE,
 )
-LIST_RUN = re.compile(r"which_browser\.py\S*\s+(\S+\s+)*(?:--list|--help|-h)\b")
-SUBCOMMAND_RUN = re.compile(r"""which_browser\.py\S*\s+['"]?(resolve|wake)\b""")
+LIST_RUN = re.compile(
+    r"""declarative-tab-groups["']?\s+['"]?which['"]?\s+(?:[^\s;&|()]+\s+)*(?:--list|--help|-h)\b"""
+)
+SUBCOMMAND_RUN = re.compile(r"""declarative-tab-groups["']?\s+['"]?which['"]?\s+['"]?resolve\b""")
 
 CHECK = (
     f"Browser check (`{SKILL}`): this session hasn't checked which browser it drives "
     "since it started or last switched browser. "
-    f"Load `{SKILL}` and run its `which_browser.py` with a marker in this tab's URL, "
+    f"Load `{SKILL}` and run `declarative-tab-groups which <marker>` with a marker in this tab's URL, "
     "and switch until the browser is the one the user prefers, before acting further."
 )
 REMINDER = "This call goes ahead. " + CHECK
-DENIAL = CHECK + " If the script can't run here, say so and retry the call: it passes the second time."
+DENIAL = CHECK + " If the command can't run here, say so and retry the call: it passes the second time."
 
 
-# When the session last ran `which_browser.py`, and when it was last caught; None for never.
+# When the session last ran `declarative-tab-groups which`, and when it was last caught; None for never.
 Record = collections.namedtuple("Record", ("checked", "caught"), defaults=(None, None))
 
 # The hook's JSON output, or None to print nothing, and the record to keep.
@@ -106,8 +109,8 @@ def browser_tool(tool_name: object) -> str | None:
 
 
 def is_check_run(command: object) -> bool:
-    """Whether a Bash command runs `which_browser.py` to find a marker, not to list windows,
-    resolve an app or wake one."""
+    """Whether a Bash command runs `declarative-tab-groups which` to find a marker, not to list
+    windows or resolve an app."""
     return (
         isinstance(command, str)
         and bool(CHECK_RUN.search(command))
