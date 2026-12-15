@@ -4,8 +4,8 @@
 # its first page action, and again after it switches browser.
 #
 # Exits at once, starting no process, for a Bash call whose input doesn't name
-# which_browser.py, and for a browser tool that neither acts on a page nor
-# switches browser. Anything else goes to browser_check_hook.py beside this
+# declarative-tab-groups, and for a browser tool that neither acts on a page
+# nor switches browser. Anything else goes to browser_check_hook.py beside this
 # script, which keeps the session's record and decides. Does nothing when
 # python3 isn't on PATH.
 
@@ -16,7 +16,7 @@ IFS= read -r -d '' input || true
 
 [[ $input =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]] || exit 0
 case "${BASH_REMATCH[1]}" in
-Bash | run_command) [[ $input == *which_browser.py* ]] || exit 0 ;;
+Bash | run_command) [[ $input == *declarative-tab-groups* ]] || exit 0 ;;
 # The tools that act on a page, and the switches that clear the record; keep
 # in step with PAGE_ACTING and SWITCHING in browser_check_hook.py.
 mcp__claude-in-chrome__navigate | mcp__claude-in-chrome__computer | mcp__claude-in-chrome__form_input) ;;

@@ -1,11 +1,11 @@
 # Antigravity CLI (`agy`) browser harness guide
 
-## Script paths
+## CLI commands
 
-Run bundled scripts from `~/.agents/skills/coding-agent-browser-workflows/scripts/`:
+Run the packaged `declarative-tab-groups` CLI directly:
 
-- Browser inspection and waking on macOS: `python3 ~/.agents/skills/coding-agent-browser-workflows/scripts/which_browser.py ...`
-- Review queue reconciliation: `bb --config ~/.agents/skills/coding-agent-browser-workflows/scripts/bb.edn --main review-queue.main ...`
+- Browser inspection, waking, and tab focusing on macOS: `declarative-tab-groups which ...`, `declarative-tab-groups wake ...`, and `declarative-tab-groups focus ...`
+- Review queue reconciliation: `declarative-tab-groups review-queue ...`
 
 ## Browser drafting and fallback
 

@@ -22,7 +22,7 @@ Load only the reference file for the task at hand, plus your harness guide for b
 | Harness         | Guide                                              | Covers                                                                     |
 | --------------- | -------------------------------------------------- | -------------------------------------------------------------------------- |
 | Claude Code     | [`harness/claude-code.md`](harness/claude-code.md) | `mcp__claude-in-chrome__*` selection flow, `browser-check-hook.sh`, `!cat` |
-| Antigravity CLI | [`harness/antigravity.md`](harness/antigravity.md) | macOS script paths and browser automation notes                            |
+| Antigravity CLI | [`harness/antigravity.md`](harness/antigravity.md) | macOS `declarative-tab-groups` CLI usage and browser automation notes      |
 | Codex CLI       | [`harness/codex.md`](harness/codex.md)             | Text-draft fallback and `declarative-tab-groups` CLI usage                 |
 | OpenCode        | [`harness/opencode.md`](harness/opencode.md)       | Text-draft fallback and `declarative-tab-groups` CLI usage                 |
 
@@ -32,7 +32,7 @@ For preferences file examples and review-queue CLI invocations, load [`model-tie
 
 ## Core invariants
 
-- **Never act in a `Never use` browser:** confirm the target app and window via `scripts/which_browser.py` before page actions; never fall back silently.
+- **Never act in a `Never use` browser:** confirm the target app and window via `declarative-tab-groups which` before page actions; never fall back silently.
 - **Never send outbound drafts:** fill browser form fields, leave on the rendered preview, and hand over to the user; never click send/submit or send via CLI/API.
 - **Never steal focus during review reconciliation:** reconcile Chrome's `Review` tab group exclusively through `declarative-tab-groups` and preserve tabs with unsubmitted forms.
 

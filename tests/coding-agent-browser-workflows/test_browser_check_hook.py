@@ -23,7 +23,7 @@ HERE = Path(hook.__file__).resolve().parent
 HOOK = HERE / "browser-check-hook.sh"
 BASH = shutil.which("bash")
 NOW = 1_800_000_000.0
-CHECK_COMMAND = "python3 \"${CLAUDE_SKILL_DIR}/scripts/which_browser.py\" 'which-browser-3f9a1c'"
+CHECK_COMMAND = "declarative-tab-groups which 'which-browser-3f9a1c'"
 
 
 def pre(tool: str, session: str = "s1") -> dict:
@@ -136,26 +136,26 @@ class Choice(unittest.TestCase):
     def test_only_a_marker_run_counts_as_a_check(self):
         for command in (
             CHECK_COMMAND,
-            "python3 scripts/which_browser.py abc && echo ok",
-            "python3 -I scripts/which_browser.py abc",
-            "./scripts/which_browser.py abc",
-            "cd /tmp && ~/skills/scripts/which_browser.py abc",
+            "declarative-tab-groups which abc && echo ok",
+            "declarative-tab-groups which abc && foo --help",
+            "/usr/local/bin/declarative-tab-groups which abc",
+            "cd /tmp && declarative-tab-groups which abc",
         ):
             with self.subTest(command=command):
                 self.assertTrue(hook.is_check_run(command))
         for command in (
-            "python3 scripts/which_browser.py --list",
-            "python3 scripts/which_browser.py --list --urls",
-            "python3 scripts/which_browser.py wake --app 'Google Chrome' --mode launch",
-            "python3 \"${CLAUDE_SKILL_DIR}/scripts/which_browser.py\" wake --app 'Google Chrome'",
-            "python3 scripts/which_browser.py resolve --app '/Applications/Google Chrome.app'",
-            "python3 scripts/which_browser.py 'wake' --app 'Google Chrome'",
-            'python3 scripts/which_browser.py "resolve" --app x',
-            "python3 scripts/which_browser.py --help",
-            "cat scripts/which_browser.py.orig",
-            "sed -n 1,20p ~/.agents/skills/coding-agent-browser-selection/scripts/which_browser.py",
-            "cat scripts/which_browser.py",
-            "grep -n osascript scripts/which_browser.py",
+            "declarative-tab-groups which",
+            "declarative-tab-groups which --list",
+            "declarative-tab-groups which --list --urls",
+            "declarative-tab-groups wake --app 'Google Chrome' --mode launch",
+            "declarative-tab-groups wake --app 'Google Chrome'",
+            "declarative-tab-groups which resolve --app '/Applications/Google Chrome.app'",
+            'declarative-tab-groups which "resolve" --app x',
+            "declarative-tab-groups which --help",
+            "declarative-tab-groups focus https://github.com/owner/repo/pull/12",
+            "declarative-tab-groups review-queue --group Review",
+            "echo declarative-tab-groups which abc",
+            "grep -n which declarative-tab-groups",
             "ls",
         ):
             with self.subTest(command=command):

@@ -30,8 +30,7 @@ _Concrete preferences and CLI examples supporting `coding-agent-browser-workflow
 ## Review queue command example
 
 ```bash
-bb --config ~/.agents/skills/coding-agent-browser-workflows/scripts/bb.edn \
-  --main review-queue.main \
+declarative-tab-groups review-queue \
   --chunk-size 5 \
   --chunk-mode current-only \
   --group Review \
