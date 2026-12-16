@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for skills_dev.py, run from anywhere: `python3 -I scripts/test_skills_dev.py`.
+"""Tests for skills_dev.py, run from anywhere: `python3 -I tests/test_skills_dev.py`.
 
 Standard library only. The commands take the repository root and the runner as arguments, so these
 build a throwaway tree and record the commands instead of running them.
@@ -14,8 +14,8 @@ import sys
 import tempfile
 import unittest
 
-HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+SCRIPTS = pathlib.Path(__file__).resolve().parent.parent / "scripts"
+sys.path.insert(0, str(SCRIPTS))
 
 import skills_dev  # noqa: E402
 

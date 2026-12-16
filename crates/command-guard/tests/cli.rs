@@ -76,8 +76,8 @@ fn skill_presence_gate_and_jsonl_logging() {
 
 #[test]
 fn hooks_json_registers_session_start_dirty_guard_and_s6b_matcher() {
-    let hooks_path =
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugin/hooks/hooks.json");
+    let hooks_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugins/coding-agent-hooks/hooks/hooks.json");
     let raw = fs::read_to_string(&hooks_path).unwrap();
     let doc: Value = serde_json::from_str(&raw).unwrap();
 
