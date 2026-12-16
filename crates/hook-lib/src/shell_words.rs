@@ -951,8 +951,8 @@ mod tests {
 
     #[test]
     fn shared_parity_fixture_all_cases_pass() {
-        let fixture_path =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/shell_words/cases.jsonl");
+        let fixture_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/shell_words/cases.jsonl");
         let content = fs::read_to_string(&fixture_path)
             .unwrap_or_else(|e| panic!("failed to read {}: {e}", fixture_path.display()));
         let cases: Vec<ParityCase> = content

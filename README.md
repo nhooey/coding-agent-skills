@@ -56,9 +56,9 @@ A plugin hook runs in every session and subagent, whether or not the skill is lo
   - the PreToolUse (`Bash|run_command|Read|read_file`) hook `tool-call-guard.sh`, with its helper `tool_call_guard.py`, from [`coding-agent-workflows`](skills/coding-agent-workflows/references/scratchpad-and-tool-calls.md)
   - the PreToolUse (`Write|Edit`) hook `memory-write-reminder.sh`, with its helper `memory_write_reminder.py`, from [`coding-agent-workflows`](skills/coding-agent-workflows/references/feedback-routing.md)
   - the PreToolUse (`mcp__claude-in-chrome__.*`) and PostToolUse (`Bash`, `select_browser`, `switch_browser`) hook `browser-check-hook.sh`, with its helper `browser_check_hook.py`, from [`coding-agent-browser-workflows`](skills/coding-agent-browser-workflows/references/browser-selection.md)
-- **Layout:** [`plugin/`](plugin/) holds `.claude-plugin/plugin.json` and `hooks/hooks.json`.
+- **Layout:** [`plugins/coding-agent-hooks/`](plugins/coding-agent-hooks/) holds `.claude-plugin/plugin.json` and `hooks/hooks.json`.
   It isn't the repository root, so the plugin doesn't load `skills/` a second time under a namespaced name.
-- **The package:** `nix build .#hooks-plugin` copies `plugin/` and adds each hook script from its skill's `scripts/` to the plugin's `scripts/`.
+- **The package:** `nix build .#hooks-plugin` copies `plugins/coding-agent-hooks/` and adds each hook script from its skill's `scripts/` to the plugin's `scripts/`.
   It is built by [`nix/hooks-plugin.nix`](nix/hooks-plugin.nix) through `agent-plugins-nix`'s `lib.mkClaudePlugin`.
 - **Adding a hook:** keep the script in `skills/<skill>/scripts/`, where the skill documents it, and its tests in `tests/<skill>/`, where `skills-dev test <skill>` and `nix flake check` run them; list the script in `hookScripts` in [`flake.nix`](flake.nix); and add it to `hooks/hooks.json` as `bash "${CLAUDE_PLUGIN_ROOT}/scripts/<name>"`, since a store file has no executable bit to rely on.
   Keep it under about 50 ms, exiting at once when it has nothing to do.
@@ -76,10 +76,10 @@ A plugin hook runs in every session and subagent, whether or not the skill is lo
   - `deny`: the call is denied with that as the reason.
     The second attempt passes, so a session that can't run the script isn't locked out.
   - `off`: nothing.
-- **Checks:** `nix flake check` runs each hook script's tests and `checks.hooks-plugin`, which builds the plugin and runs [`check-hooks-plugin.sh`](nix/hooks-plugin-check/check-hooks-plugin.sh) on it.
+- **Checks:** `nix flake check` runs each hook script's tests and `checks.hooks-plugin`, which builds the plugin and runs [`check-hooks-plugin.sh`](tests/hooks-plugin/check-hooks-plugin.sh) on it.
   `claude plugin validate` on the built plugin checks it as Claude Code reads it.
   `check-hooks-plugin.sh` enforces each rule with an existing tool:
-  - check-jsonschema, against [`plugin.schema.json`](nix/hooks-plugin-check/plugin.schema.json) and [`hooks.schema.json`](nix/hooks-plugin-check/hooks.schema.json): the manifest has a name and version, and every hook is a command hook running one of the plugin's scripts through `bash`
+  - check-jsonschema, against [`plugin.schema.json`](tests/hooks-plugin/plugin.schema.json) and [`hooks.schema.json`](tests/hooks-plugin/hooks.schema.json): the manifest has a name and version, and every hook is a command hook running one of the plugin's scripts through `bash`
   - `bash -n`: every script a hook runs is there and parses
   - shfmt's syntax tree: every Python helper a hook script names, outside its comments, is there
   - ruff's `PLC0415`: every import in the plugin's Python is at the top of its module
@@ -96,7 +96,7 @@ nix fmt          # nixfmt over *.nix, prettier over *.md / *.yaml
 nix flake check  # the treefmt check, the hooks plugin's build check and every test
 ```
 
-The dev shell provides `check`, `fmt`, and `update-flake` commands, and this repository's own tool, `skills-dev`: `skills-dev test` runs every test outside the sandbox, the same set as `nix flake check`'s `python-tests` and `shell-tests` checks: pytest over the Python tests under [`tests/`](tests/) and [`scripts/`](scripts/), and bash over the shell tests.
+The dev shell provides `check`, `fmt`, and `update-flake` commands, and this repository's own tool, `skills-dev`: `skills-dev test` runs every test outside the sandbox, the same set as `nix flake check`'s `python-tests` and `shell-tests` checks: pytest over the Python tests under [`tests/`](tests/), and bash over the shell tests.
 `skills-dev test python` or `skills-dev test shell` runs one language's, and `skills-dev test <skill> ...` the named skills' tests under `tests/`.
 `skills-dev mods check` validates, type-checks and tests the Claude Code mods under [`plugins/`](plugins/), and `skills-dev mods try` starts Claude Code with one mod loaded.
 `mods check` runs outside `nix flake check` because it needs `claude` itself and the API types its running build writes.
@@ -106,14 +106,14 @@ The repository's own skills are declared in [`.agents/skills.yaml`](.agents/skil
 
 ```
 skills/                  one directory per skill (SKILL.md and optional scripts/references)
-tests/                   each skill's tests in tests/<skill>/
+tests/                   skill tests, fixtures, hooks-plugin checks, and dev-script tests
 .agents/skills.yaml      project-scope skill family manifest
-scripts/                 `skills-dev mods` and its tests
-plugins/                 Claude Code mods, checked by `skills-dev mods check`
-plugin/                  the hooks plugin's manifest and hooks.json; scripts come from skills/
-nix/                     the hooks plugin's builder and its check
+scripts/                 `skills-dev mods` helper
+plugins/                 Claude Code plugins (`coding-agent-headless-runs` and `coding-agent-hooks`)
+nix/                     the hooks plugin's Nix builder
+dev/                     `flake-parts` dev partition (checks, devshell, treefmt)
 source.nix               the upstream owner, imported by the root flake
-flake.nix                builds skills via agent-skills-nix; wires the dev shell + treefmt
+flake.nix                builds skills and plugins; delegates dev outputs to `dev/`
 ```
 
 ## Authoring a skill

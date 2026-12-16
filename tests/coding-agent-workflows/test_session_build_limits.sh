@@ -12,14 +12,14 @@ passed=0
 failed=0
 
 check() { # description, then a command that succeeds when the test passes
-  local what=$1
-  shift
-  if "$@"; then
-    passed=$((passed + 1))
-  else
-    failed=$((failed + 1))
-    echo "FAIL: $what"
-  fi
+	local what=$1
+	shift
+	if "$@"; then
+		passed=$((passed + 1))
+	else
+		failed=$((failed + 1))
+		echo "FAIL: $what"
+	fi
 }
 
 VARS="CARGO_BUILD_JOBS RUST_TEST_THREADS
@@ -34,32 +34,32 @@ mkdir -p "$tmp/nohome" "$tmp/noproject"
 # run_hook <env file or ""> [NAME=value ...]: the hook in an environment with
 # none of the variables it sets except those given.
 run_hook() {
-  local file=$1
-  shift
-  local unset_args=() v
-  for v in $VARS MAKEFLAGS CARGO_MAKEFLAGS CLAUDE_ENV_FILE RESOURCE_GATE_JOBSERVER_FIFO \
-    RESOURCE_GATE_RUNTIME_DIR RESOURCE_GATE_SOCKET RESOURCE_GATE_STATUS_FILE \
-    RESOURCE_GATE_BIN RESOURCE_GATE_CLASS RESOURCE_GATE_TASK_EPOCH \
-    XDG_RUNTIME_DIR XDG_STATE_HOME; do
-    unset_args+=(-u "$v")
-  done
-  if [ -n "$file" ]; then
-    env "${unset_args[@]}" HOME="$tmp/nohome" CLAUDE_PROJECT_DIR="$tmp/noproject" \
-      RESOURCE_GATE_BIN=/nonexistent-resource-gate CLAUDE_ENV_FILE="$file" "$@" bash "$hook"
-  else
-    env "${unset_args[@]}" HOME="$tmp/nohome" CLAUDE_PROJECT_DIR="$tmp/noproject" \
-      RESOURCE_GATE_BIN=/nonexistent-resource-gate "$@" bash "$hook"
-  fi
+	local file=$1
+	shift
+	local unset_args=() v
+	for v in $VARS MAKEFLAGS CARGO_MAKEFLAGS CLAUDE_ENV_FILE RESOURCE_GATE_JOBSERVER_FIFO \
+		RESOURCE_GATE_RUNTIME_DIR RESOURCE_GATE_SOCKET RESOURCE_GATE_STATUS_FILE \
+		RESOURCE_GATE_BIN RESOURCE_GATE_CLASS RESOURCE_GATE_TASK_EPOCH \
+		XDG_RUNTIME_DIR XDG_STATE_HOME; do
+		unset_args+=(-u "$v")
+	done
+	if [ -n "$file" ]; then
+		env "${unset_args[@]}" HOME="$tmp/nohome" CLAUDE_PROJECT_DIR="$tmp/noproject" \
+			RESOURCE_GATE_BIN=/nonexistent-resource-gate CLAUDE_ENV_FILE="$file" "$@" bash "$hook"
+	else
+		env "${unset_args[@]}" HOME="$tmp/nohome" CLAUDE_PROJECT_DIR="$tmp/noproject" \
+			RESOURCE_GATE_BIN=/nonexistent-resource-gate "$@" bash "$hook"
+	fi
 }
 
 # Source the file the way a session's Bash does, and print one variable.
 loaded() { # file name
-  (
-    for v in $VARS RESOURCE_GATE_CLASS RESOURCE_GATE_TASK_EPOCH; do unset "$v"; done
-    # shellcheck disable=SC1090
-    . "$1"
-    printf '%s' "${!2-}"
-  )
+	(
+		for v in $VARS RESOURCE_GATE_CLASS RESOURCE_GATE_TASK_EPOCH; do unset "$v"; done
+		# shellcheck disable=SC1090
+		. "$1"
+		printf '%s' "${!2-}"
+	)
 }
 
 has_line() { grep -q "$1" "$2"; }
@@ -102,11 +102,11 @@ check "appends after them" test "$(grep -c '^export ' "$f")" -eq $((NVARS + 3))
 f="$tmp/preset"
 : >"$f"
 run_hook "$f" JAVA_TOOL_OPTIONS=-Xmx1g CARGO_BUILD_JOBS=8 \
-  GOMAXPROCS=8 npm_config_jobs=8 UV_CONCURRENT_BUILDS=8 \
-  CMAKE_BUILD_PARALLEL_LEVEL=8 DOTNET_PROCESSOR_COUNT=8 SWIFT_BUILD_JOBS=8
+	GOMAXPROCS=8 npm_config_jobs=8 UV_CONCURRENT_BUILDS=8 \
+	CMAKE_BUILD_PARALLEL_LEVEL=8 DOTNET_PROCESSOR_COUNT=8 SWIFT_BUILD_JOBS=8
 for v in JAVA_TOOL_OPTIONS CARGO_BUILD_JOBS GOMAXPROCS npm_config_jobs \
-  UV_CONCURRENT_BUILDS CMAKE_BUILD_PARALLEL_LEVEL DOTNET_PROCESSOR_COUNT SWIFT_BUILD_JOBS; do
-  check "no $v line" lacks_line "^export $v=" "$f"
+	UV_CONCURRENT_BUILDS CMAKE_BUILD_PARALLEL_LEVEL DOTNET_PROCESSOR_COUNT SWIFT_BUILD_JOBS; do
+	check "no $v line" lacks_line "^export $v=" "$f"
 done
 check "no static MAKEFLAGS" lacks_line '^export MAKEFLAGS=' "$f"
 check "no static CARGO_MAKEFLAGS" lacks_line '^export CARGO_MAKEFLAGS=' "$f"
@@ -151,24 +151,24 @@ run_hook "$f" HOME="$tmp/home5" CLAUDE_PROJECT_DIR="$tmp/project5"
 expect "$f" SWIFT_BUILD_JOBS 2
 
 for bad in 0 -4 three "3 cores"; do
-  printf -- '- Share: %s\n' "$bad" >"$tmp/project5/.agents/skills/$prefs_name"
-  f="$tmp/share-bad"
-  : >"$f"
-  run_hook "$f" CLAUDE_PROJECT_DIR="$tmp/project5"
-  check "Share: $bad falls back to 3" test "$(loaded "$f" GOMAXPROCS)" = 3
+	printf -- '- Share: %s\n' "$bad" >"$tmp/project5/.agents/skills/$prefs_name"
+	f="$tmp/share-bad"
+	: >"$f"
+	run_hook "$f" CLAUDE_PROJECT_DIR="$tmp/project5"
+	check "Share: $bad falls back to 3" test "$(loaded "$f" GOMAXPROCS)" = 3
 done
 
 # 6. CLAUDE_ENV_FILE unset or empty: exits 0, prints nothing, and writes no
 # file under its working directory, HOME, TMPDIR or XDG directories.
 for how in unset empty; do
-  box="$tmp/box-$how"
-  mkdir -p "$box/cwd" "$box/home" "$box/tmp"
-  if [ "$how" = empty ]; then extra=(CLAUDE_ENV_FILE=); else extra=(); fi
-  out=$(cd "$box/cwd" && run_hook "" ${extra[@]+"${extra[@]}"} HOME="$box/home" TMPDIR="$box/tmp" \
-    XDG_STATE_HOME="$box/home/.local/state" XDG_CONFIG_HOME="$box/home/.config" 2>&1)
-  check "$how: exits 0" test $? -eq 0
-  check "$how: prints nothing" test -z "$out"
-  check "$how: writes nothing" test -z "$(find "$box" -mindepth 2 -print)"
+	box="$tmp/box-$how"
+	mkdir -p "$box/cwd" "$box/home" "$box/tmp"
+	if [ "$how" = empty ]; then extra=(CLAUDE_ENV_FILE=); else extra=(); fi
+	out=$(cd "$box/cwd" && run_hook "" ${extra[@]+"${extra[@]}"} HOME="$box/home" TMPDIR="$box/tmp" \
+		XDG_STATE_HOME="$box/home/.local/state" XDG_CONFIG_HOME="$box/home/.config" 2>&1)
+	check "$how: exits 0" test $? -eq 0
+	check "$how: prints nothing" test -z "$out"
+	check "$how: writes nothing" test -z "$(find "$box" -mindepth 2 -print)"
 done
 
 # 7. When resource-gate is installed and online, skip all static SHARE=3

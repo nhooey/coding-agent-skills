@@ -13,7 +13,7 @@ nix flake check  # formatting, the hooks plugin's build and every test
 ```
 
 In the dev shell, `skills-dev` runs the rest.
-`skills-dev test` runs every test outside the sandbox, the same set as the `python-tests` and `shell-tests` checks: pytest over the Python tests under `tests/` and `scripts/`, and bash over each shell test under `tests/`.
+`skills-dev test` runs every test outside the sandbox, the same set as the `python-tests` and `shell-tests` checks: pytest over the Python tests under `tests/`, and bash over each shell test under `tests/`.
 `skills-dev test python` or `skills-dev test shell` runs one language's, and `skills-dev test <skill> ...` the named skills' tests under `tests/`.
 `skills-dev mods check` validates, type-checks and tests the mods under `plugins/`; `skills-dev mods --help` lists the mod commands.
 

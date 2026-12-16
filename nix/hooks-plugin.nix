@@ -1,5 +1,5 @@
-# The repository's hooks plugin: plugin/ with each hook script copied in from
-# its skill's scripts/ folder, where the skill documents it.
+# The repository's hooks plugin: plugins/coding-agent-hooks/ with each hook
+# script copied in from its skill's scripts/ folder, where the skill documents it.
 #
 # Built through agent-plugins-nix's `lib.mkClaudePlugin pkgs { src, postPatch }`:
 # name and version from the manifest, `passthru.claudePluginName` and
