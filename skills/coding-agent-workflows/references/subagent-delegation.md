@@ -50,7 +50,7 @@ Escalate from the lightweight path to the full pipeline if the task grows to tou
 Run these checks before spawning the first review or combined review/verify pass so missing repository metadata does not trigger rework rounds:
 
 - **Plan-root preference file:** when touching a declarative plan graph (`software-design-declarative-plan-graph`) that uses a non-default plan root (for example `agents/plans/` instead of `plans/`), verify that `.agents/skills/software-design-declarative-plan-graph.preferences.md` exists and declares `Plan root: <dir>` before the first review pass so `plans check` resolves the right root immediately.
-- **Prepared diff and verification scope:** pass the diff (`git diff <base>..<head>`) by path and confirm the combined review/verify pass covers `plans check` (for plan changes) and `markdown-sentence-per-line` (for Markdown changes).
+- **Prepared diff and verification scope:** pass the merge-base diff (`git diff <base>...<head>`, triple-dot so concurrent merges on `<base>` do not pollute the diff) by path and confirm the combined review/verify pass covers `plans check` (for plan changes) and `markdown-sentence-per-line` (for Markdown changes).
 
 ## Fork versus new agent
 
@@ -80,7 +80,7 @@ Every brief and fork prompt at every depth (including a coordinator's briefs to 
 
 ## Files by path and the ledger
 
-- **Files by path:** place briefs, reports, and review diffs (`git diff <base>..<head>`) in the run's scratchpad folder and pass them by path, never pasted inline (`brief-parse-config.md`, `report-parse-config.md`, `review-parse-config.diff`).
+- **Files by path:** place briefs, reports, and review diffs (`git diff <base>...<head>`, triple-dot from merge-base) in the run's scratchpad folder and pass them by path, never pasted inline (`brief-parse-config.md`, `report-parse-config.md`, `review-parse-config.diff`).
 - **Ledger (`ledger.md`):** a multi-task run keeps one `ledger.md` in the run's folder, written only by the coordinator, updated after every state change and before the next spawn.
   Line 1 names the run and the request or plan node (`software-design-declarative-plan-graph`); each subsequent line tracks one task's state, agent, branch/worktree, commit, review verdict, and open questions.
   After compaction, trust `ledger.md` and `git log` over recollection.
