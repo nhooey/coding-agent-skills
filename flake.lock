@@ -13,11 +13,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797276211,
-        "narHash": "sha256-phHq3vbfTE4wjjgU5gntuNQzGDKwAp2GztwaKeA/kNw=",
+        "lastModified": 1797626524,
+        "narHash": "sha256-KRbMl2Kzrzg9v5lgjRFErE2YgOeoNBDusSk6P/5hV8A=",
         "owner": "nhooey",
         "repo": "agent-plugins-nix",
-        "rev": "527c5762e57bbf6a043d82ddb417d0e3fadbc2a7",
+        "rev": "ac63959284d78443a1aa75b212d89321277e689a",
         "type": "github"
       },
       "original": {
@@ -28,7 +28,6 @@
     },
     "agent-skills-nix": {
       "inputs": {
-        "devshell": "devshell",
         "flake-parts": "flake-parts",
         "nixpkgs": [
           "nixpkgs"
@@ -36,11 +35,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1797276223,
-        "narHash": "sha256-gpllC4Qui1EkG72rQXhWxuCXoXSYpnJKZ6p5FEdRxpU=",
+        "lastModified": 1797675561,
+        "narHash": "sha256-EH+IejWrugfSS2nj9TVboIAKHtnqlWhMp9UpNz/6OBQ=",
         "owner": "nhooey",
         "repo": "agent-skills-nix",
-        "rev": "37d5c03011c744dd324e619656bda65a39419514",
+        "rev": "17e99cb21c7e50468bf11c2bfb02fd56fcbf5bd0",
         "type": "github"
       },
       "original": {
@@ -61,27 +60,6 @@
       "original": {
         "owner": "ipetkov",
         "repo": "crane",
-        "type": "github"
-      }
-    },
-    "devshell": {
-      "inputs": {
-        "nixpkgs": [
-          "agent-skills-nix",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1768818222,
-        "narHash": "sha256-460jc0+CZfyaO8+w8JNtlClB2n4ui1RbHfPTLkpwhU8=",
-        "owner": "numtide",
-        "repo": "devshell",
-        "rev": "255a2b1725a20d060f566e4755dbf571bbbb5f76",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "devshell",
         "type": "github"
       }
     },
