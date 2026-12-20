@@ -1,6 +1,6 @@
 ---
 name: coding-agent-workflows
-description: Load when delegating subagents, routing remote vs local workloads, running headless/cmux sessions, shaping shell calls, or routing feedback; not for git or browsers.
+description: Load when delegating subagents, routing remote vs local workloads, running headless/cmux sessions, running warm-REPL dev loops, shaping shell calls, or routing feedback; not for git or browsers.
 ---
 
 # Coding-agent workflows
@@ -23,6 +23,7 @@ Load only the reference file for the task at hand, plus your harness guide when 
 | Feedback routing                  | [`references/feedback-routing.md`](references/feedback-routing.md)                                   | Routing user corrections, standing rules, or tool gotchas to the owning layer instead of memory                   |
 | Skill references and layout       | [`references/skill-references.md`](references/skill-references.md)                                   | Searching before authoring skills, keeping skills DRY, naming skills, preferences, or skill scripts and tests     |
 | Session build limits              | [`references/session-build-limits.md`](references/session-build-limits.md)                           | Capping per-session parallel build and test workers across concurrent sessions                                    |
+| Warm REPL and background checks   | [`references/warm-repl-and-background-checks.md`](references/warm-repl-and-background-checks.md)     | Iterating in REPL-capable stacks with a worktree-local warm REPL daemon and non-blocking async checkpoints        |
 | VPN and blocked domains           | [`references/vpn-blocked-domains.md`](references/vpn-blocked-domains.md)                             | A domain refuses a connection, returns 403/451, or shows a bot or geo-block page                                  |
 | Plugin authoring                  | [`references/plugin-authoring.md`](references/plugin-authoring.md)                                   | Packaging, testing, or shipping a plugin in an `nhooey` repository                                                |
 
@@ -48,6 +49,7 @@ For step-by-step examples and checklists (tool-call rewrites, fork vs new-agent 
 - **Prefix-matchable shell calls:** invoke bare binaries on `PATH` with directory flags (`git -C`, `nix flake check path:<dir>`) instead of `cd &&` chains, shell `for` loops, or inline `PATH=` overrides, and trim output with tool flags (`--jq`, `--max-count`) rather than pipe chains.
 - **Linked worktrees:** run parallel implementers and headless sessions in dedicated linked worktrees (allocated via `git-worktree-manager new` or sibling `<repo>.worktrees/<slug>` worktrees), verify `pwd` and `git branch --show-current` before editing, and release them with `worktrees release` rather than removing them manually.
 - **Bounded builds and Nix:** never pass `--cores 0` to Nix; split parallel same-repo PR verification into fast per-branch checks plus one coordinated heavy build, and preserve `session-build-limits` worker caps.
+- **Warm-REPL loop:** in REPL-capable stacks, iterate inside one worktree-local headless REPL daemon (resolved strictly from the active worktree, never a parent checkout), run clean-process checks asynchronously at checkpoints, and gate PRs with a full clean build/test.
 - **Search before building:** check existing repo tools, built-ins, `nixpkgs`, and upstream libraries before writing non-trivial custom code, and list rejected alternatives in the commit message.
 - **Structured questions:** route user decisions and confirmations through the harness's structured-question tool (leading multi-select options with `All`, then `None`) rather than waiting on free-text replies.
 - **Route feedback to its owning layer:** propose edits to preferences, config, hooks, skills, or `AGENTS.md` instead of saving standing rules to memory, and never edit silently.

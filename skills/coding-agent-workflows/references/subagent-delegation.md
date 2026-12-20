@@ -113,3 +113,10 @@ Every agent at every level follows this policy, passed in every brief via `Behav
 - **Recording decisions:** name the change or readings, the options, and why the option was chosen in both the commit message and report.
 - **Escalation:** a stopped worker reports findings, readings/options, work completed, and branch state to the coordinator, which logs it in `ledger.md`, continues independent tasks, and passes the question up to the main session to ask via [`questions.md`](questions.md).
   No intermediate agent answers it.
+
+## Reuse gate for implementers and reviewers
+
+Before writing custom logic, apply the reuse ladder in `design-hygiene` (`references/reuse-and-sustainability-ladder.md`) and the operational Nix/CLI checks in [`existing-libraries-and-tools.md`](existing-libraries-and-tools.md).
+
+- **Implementer escalation in network-restricted sandboxes:** when an implementer hits an unplanned `> ~50` LOC parsing, validation, or serialization sub-problem inside a network-restricted sandbox, stop and escalate to the coordinator for live Tier 4 research rather than hand-rolling Tier 5 code.
+- **Dedicated code-reviewer blocking rubric:** treat any new `> 50` LOC bespoke parser, lexer, serializer, normalizer, or duplicated local helper that lacks an explicit Tier 1–4 rejection record (in `_1-decisions.md` or the commit message) as a blocking review finding.
