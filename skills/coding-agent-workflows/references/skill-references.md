@@ -14,6 +14,7 @@ Before creating a new skill, search in order:
 - **Cross-reference instead of duplicating:** reference existing skills by bare name (and local `references/` files by relative link) rather than copying rules, templates, or workflows.
 - **Delegate volatile CLI surfaces:** point readers to `<tool> --help` instead of copying CLI flags and option lists into `SKILL.md`.
 - **Name lower-layer enforcement:** name hooks, checks, and commands rather than restating their logic (matching [`feedback-routing.md`](feedback-routing.md)).
+- **Outcome-focused skill briefs in the target repo:** state the behavioral rule to add instead of enumerating target files (`SKILL.md`, `references/`, `harness/`), and edit skill repositories inside their own checkout context so `skill-authoring` is active (keeping simple rules to `1–3` lines in one canonical file and leaving `harness/` untouched for general policies).
 
 ## Bare-name references and Related skills
 
