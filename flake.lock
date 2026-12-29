@@ -13,11 +13,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797626524,
-        "narHash": "sha256-KRbMl2Kzrzg9v5lgjRFErE2YgOeoNBDusSk6P/5hV8A=",
+        "lastModified": 1798435773,
+        "narHash": "sha256-d2hEhHJEGCLCjGbeB0fUurOgPIFLXs/FcAWrWeviGXg=",
         "owner": "nhooey",
         "repo": "agent-plugins-nix",
-        "rev": "ac63959284d78443a1aa75b212d89321277e689a",
+        "rev": "b556e46bd306c6b09cdc88432fa992ee71a88de3",
         "type": "github"
       },
       "original": {
@@ -35,11 +35,11 @@
         "systems": "systems"
       },
       "locked": {
-        "lastModified": 1797675561,
-        "narHash": "sha256-EH+IejWrugfSS2nj9TVboIAKHtnqlWhMp9UpNz/6OBQ=",
+        "lastModified": 1798532692,
+        "narHash": "sha256-4flHONfcBcF4b5V300a6t8CfPECIjpCAyP453mqHQtM=",
         "owner": "nhooey",
         "repo": "agent-skills-nix",
-        "rev": "17e99cb21c7e50468bf11c2bfb02fd56fcbf5bd0",
+        "rev": "7bbf67216577ad1b1bff06c037c6d442c54d3e72",
         "type": "github"
       },
       "original": {
