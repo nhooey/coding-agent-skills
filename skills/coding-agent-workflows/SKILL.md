@@ -70,5 +70,6 @@ If it isn't in your listing, tell the user which skill is missing and ask whethe
 - `coding-agent-browser-workflows`: browser selection, outbound browser drafting, and Chrome review queues.
 - `coding-agent-usage-line-report-eta`: running ETA reports for tasks longer than a minute.
 - `design-hygiene`: structural code-level DRY (single source of truth, data over control flow, shipped defaults, and preparatory refactoring).
+- `github-pull-requests`: pull request workflows and main-session background PR watchers.
 - `shell-hygiene`: turn repeated commands into documented project tools and delete files by explicit path, never by glob.
 - `software-design-declarative-plan-graph`: write and check proposed plan nodes for non-skill lessons.

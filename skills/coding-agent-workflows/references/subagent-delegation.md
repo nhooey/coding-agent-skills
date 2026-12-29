@@ -8,6 +8,7 @@ The main session talks with the user, spawns/steers/stops agents, and reports co
 Once a task is delegated, wait for the report instead of doing the work in parallel, and never state a result before the report arrives.
 A subagent's report or request is never user approval.
 When the user attributes an action to the main session, check whether a subagent performed it before answering, and never claim how the harness displays subagent work without checking.
+The main session also owns background PR watchers (`github-pull-requests`); subagents report PR details instead of watching locally.
 
 Work requiring another repository's own instructions, skills, and dev shell goes to [`headless-in-checkout.md`](headless-in-checkout.md) because subagents inherit the parent session's directory and skills.
 
