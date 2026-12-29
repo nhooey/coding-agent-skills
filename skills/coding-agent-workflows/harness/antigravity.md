@@ -58,6 +58,7 @@ Load the `conversations` skill to rename, list, tag, archive, or delete existing
 For peer coordination, instruct the initial prompt to load `agentelegraph`, register under the exact conversation title, and use Antigravity's waiting mode.
 Never launch `agy` directly with `--cwd` set to a brand-new git worktree path: Antigravity CLI blocks on an interactive folder-trust prompt for every new worktree path.
 Instead, launch `agy` in the repository's already-trusted main checkout and have it create and operate on an isolated linked worktree (via `git-worktree-manager new` or `../<repo>.worktrees/<branch>`).
+When spawning `agy` inside a Rex tab, always leave an interactive shell underneath it instead of running bare `rex run ... -- agy ...` (which closes or strands the PTY when `agy` exits): either open a shell window with `rex window new` and send the launch command via `rex send`, or chain an interactive shell fallback (`exec fish` / `exec "$SHELL"`) as shown in [`../references/multiplexer-rex.md`](../references/multiplexer-rex.md).
 
 ## Automating remote-agent setup in `tmux`
 
