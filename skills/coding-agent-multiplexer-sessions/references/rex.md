@@ -49,8 +49,12 @@ rex window close -s "payments/billing-api" "<window>"
 
 ```bash
 rex split -b "$REX_BLOCK" --split=right --focus=false
-rex capture -s "payments/billing-api" -w "schema" --trim
+rex capture -s "payments/billing-api" -w "schema" --trim | tail -n 40
 ```
+
+- `rex capture` has no `--lines` flag; pipe it to `tail -n <N>`.
+- `rex window new` takes the label as a positional argument (no `-n`) and the directory as `-c`/`--cwd`.
+- `rex send` appends no newline; submit with `rex send-key ... enter`, and dismiss dialogs with `rex send-key ... escape`.
 
 ## Always keep an interactive shell underneath the agent
 
@@ -77,7 +81,10 @@ rex run -s "payments/billing-api" -c "/path/to/billing-api" --focus=false --labe
 ## Last-resort input fallback
 
 Prefer a configured peer-messaging tool for communicating with a live agent session.
-Only when no peer-messaging tool is connected, verify the harness is idle at its prompt with `rex capture --trim`, send the text verbatim with `rex send`, and submit with `rex send-key enter`.
+Only when no peer-messaging tool is connected, verify the harness is idle at its prompt with `rex capture --trim | tail -n 40`, send the text verbatim with `rex send`, and submit with `rex send-key enter`.
+
+A harness stopped on a quota error may show a dialog with a purchase option preselected.
+Press `rex send-key -s <s> -w <w> escape` (then re-enter insert mode if the input is modal) before `rex send`, so the submitting Enter never confirms the purchase.
 
 ## Full CLI documentation
 

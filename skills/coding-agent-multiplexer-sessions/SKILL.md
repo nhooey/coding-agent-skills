@@ -54,6 +54,25 @@ Converge multiplexer state with an `observe → converge → verify` loop rather
    - Create a missing tab without stealing focus (unless `Focus new tabs: yes`), then either message the active peer or launch/resume the harness inside a live interactive shell so exiting the agent returns to a usable shell.
 3. **Verify:** confirm group placement, tab title, and clean harness startup before reporting ready.
 
+## Driving another session's tab
+
+- **Permission-friendly command shape:** call the multiplexer CLI directly, one invocation per tool call, with no shell loops, `&&`/`;` chains, `$(...)`, or variables, and read every screen as `<capture command> | tail -n <N>`.
+  The human then allowlists only the multiplexer binary and `tail`, once.
+  Open with one harmless multiplexer command and one separate `tail` read so both get approved before real work starts, for example `rex list`, then `rex capture -s <s> -w <w> | tail -n 40`.
+- **Name the session at launch:** pass the harness's (or launcher's) title flag so startup never blocks on an interactive naming prompt, for example `claude --name "billing-api: schema"`.
+- **Dismiss dialogs before typing:** read the screen first; if a dialog is open, press Escape (then re-enter insert mode if the input is modal) so a later Enter never confirms a preselected option.
+
+### Restart in place to refresh skills or tooling
+
+Only while the harness is idle at its prompt; never interrupt a working session, and recheck later with a timer rather than a sleep loop.
+
+1. Exit the harness (`/exit`, then Enter).
+2. Confirm the shell prompt and copy the conversation ID from the printed resume line.
+3. Reload the project environment so project skills reconcile, for example `direnv reload`.
+4. Resume that exact conversation by ID with its existing title, for example `claude --resume <id> --name "billing-api: schema"`.
+
+Prefer resume-by-ID over "continue latest": several sessions can share one checkout, and "continue latest" resumes the wrong one.
+
 ## Agent-started session cleanup
 
 Tear down only sessions started by an agent or explicitly requested by the user.

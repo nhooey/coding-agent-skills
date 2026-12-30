@@ -19,7 +19,7 @@ Map the four logical layers from `coding-agent-multiplexer-sessions` as follows:
 tmux has-session -t "payments/billing-api"
 tmux list-sessions
 tmux list-windows -t "payments/billing-api"
-tmux capture-pane -p -t "payments/billing-api:schema"
+tmux capture-pane -p -t "payments/billing-api:schema" | tail -n 40
 ```
 
 ## Detached creation, organization, and cleanup
@@ -51,7 +51,7 @@ tmux kill-session -t "payments/billing-api"
 ## Last-resort input fallback
 
 Prefer a configured peer-messaging tool for communicating with a live agent session.
-Only when no peer-messaging tool is connected, verify the harness is idle at its prompt with `tmux capture-pane -p`, then paste atomically through a named buffer rather than typing with `send-keys`:
+Only when no peer-messaging tool is connected, verify the harness is idle at its prompt with `tmux capture-pane -p | tail -n 40`, then paste atomically through a named buffer rather than typing with `send-keys`:
 
 ```bash
 tmux load-buffer -b handoff prompt.txt
