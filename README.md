@@ -13,9 +13,10 @@ Skills for the shape of an agent's output in isolation, such as a session recap,
 
 | Skill                                                                                                        | What it does                                                                                                                                                                                                                                                                                                                                                                  |
 | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`coding-agent-workflows`](skills/coding-agent-workflows/SKILL.md)                                           | Umbrella router for core coding-agent workflows: subagent delegation with coordinators and worktrees, headless multi-checkout runs, interactive `cmux`/`tmux` sessions with `agentelegraph`, scratchpad and tool-call hygiene, existing libraries, structured questions, feedback routing, skill references, session build limits, VPN-blocked domains, and plugin authoring. |
+| [`coding-agent-workflows`](skills/coding-agent-workflows/SKILL.md)                                           | Umbrella router for core coding-agent workflows: subagent delegation with coordinators and worktrees, headless multi-checkout runs, scratchpad and tool-call hygiene, existing libraries, structured questions, feedback routing, skill references, session build limits, VPN-blocked domains, and plugin authoring. |
+| [`coding-agent-multiplexer-sessions`](skills/coding-agent-multiplexer-sessions/SKILL.md)                     | Standalone, tool-agnostic workflow for launching, naming, reconciling, inspecting, and cleaning up interactive coding-agent sessions across `rex`, `cmux`, and `tmux` with runtime detection and declarative preferences. |
 | [`coding-agent-browser-workflows`](skills/coding-agent-browser-workflows/SKILL.md)                           | Umbrella router for browser-driven workflows: verifying the preferred browser app and window before automation (`declarative-tab-groups which`), drafting outbound messages unsent in browser forms, and reconciling Google Chrome `Review` tab groups via `declarative-tab-groups` without stealing focus.                                                                   |
-| [`coding-agent-orchestrating-multi-repo-plans`](skills/coding-agent-orchestrating-multi-repo-plans/SKILL.md) | Orchestrates multi-repository declarative plan graphs across live interactive `cmux` sessions over `agentelegraph`, covering target-repo readiness checks, `plans ready` wave planning, peer discovery, reactive dispatch, and advancing waves across human merge gates.                                                                                                      |
+| [`coding-agent-orchestrating-multi-repo-plans`](skills/coding-agent-orchestrating-multi-repo-plans/SKILL.md) | Orchestrates multi-repository declarative plan graphs across live interactive multiplexer sessions over `agentelegraph`, covering target-repo readiness checks, `plans ready` wave planning, peer discovery, reactive dispatch, and advancing waves across human merge gates. |
 
 ## Install
 
@@ -41,6 +42,7 @@ Package outputs:
 
 - `agent-skills-nhooey-coding-agent-all` — the aggregate of every skill (also `default`)
 - `agent-skill-nhooey-coding-agent-browser-workflows`
+- `agent-skill-nhooey-coding-agent-multiplexer-sessions`
 - `agent-skill-nhooey-coding-agent-orchestrating-multi-repo-plans`
 - `agent-skill-nhooey-coding-agent-workflows`
 - `hooks-plugin` — the hooks plugin, below
