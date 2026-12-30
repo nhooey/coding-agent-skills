@@ -13,6 +13,7 @@ hook-lib = { path = "../hook-lib" }
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde_yaml_ng.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

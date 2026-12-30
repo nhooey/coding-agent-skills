@@ -23,8 +23,34 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_MAX_DEPTH: usize = 4;
 
-const SHELL_WRAPPERS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
-const WRAPPERS: &[&str] = &["env", "sudo", "time", "command", "builtin", "exec"];
+const SHELL_WRAPPERS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "fish"];
+const WRAPPERS: &[&str] = &[
+    "env", "sudo", "time", "command", "builtin", "exec", "nohup", "nice",
+];
+const NIX_GLOBAL_TWO_ARG_FLAGS: &[&str] = &["--option", "--arg", "--argstr", "--override-input"];
+const NIX_GLOBAL_ONE_ARG_FLAGS: &[&str] = &[
+    "-I",
+    "--eval-store",
+    "--store",
+    "--extra-experimental-features",
+    "--experimental-features",
+    "--log-format",
+    "--access-tokens",
+];
+const NIX_DEV_ONE_ARG_FLAGS: &[&str] = &[
+    "-I",
+    "-u",
+    "--unset",
+    "-k",
+    "--keep",
+    "--profile",
+    "--redirect",
+    "--phase",
+    "--eval-store",
+    "--store",
+    "--extra-experimental-features",
+    "--experimental-features",
+];
 const ENV_VALUE_FLAGS: &[&str] = &["-u", "--unset", "-C", "--chdir", "-S", "--split-string"];
 const ENV_BOOL_FLAGS: &[&str] = &[
     "-i",
@@ -66,6 +92,8 @@ pub struct SimpleCommand {
     pub cwd: String,
     pub depth: usize,
     pub operator_before: String,
+    #[serde(default)]
+    pub from_wrapper: bool,
 }
 
 impl SimpleCommand {
@@ -416,6 +444,35 @@ fn strip_wrappers(
                     break;
                 }
             }
+            "nohup" => {
+                wrappers.push("nohup".to_string());
+                idx += 1;
+                if idx < n && raw_words[idx] == "--" {
+                    idx += 1;
+                }
+            }
+            "nice" => {
+                wrappers.push("nice".to_string());
+                idx += 1;
+                while idx < n {
+                    let tok = &raw_words[idx];
+                    if tok == "--" {
+                        idx += 1;
+                        break;
+                    }
+                    if tok == "-n" || tok == "--adjustment" {
+                        idx += 2;
+                        continue;
+                    }
+                    if tok.starts_with("--adjustment=")
+                        || (tok.starts_with('-') && tok.len() > 1 && !tok.starts_with("--"))
+                    {
+                        idx += 1;
+                        continue;
+                    }
+                    break;
+                }
+            }
             _ => break,
         }
     }
@@ -454,6 +511,99 @@ fn extract_shell_c_script(words: &[String]) -> Option<&str> {
             continue;
         }
         return None;
+    }
+    None
+}
+
+fn extract_eval_script(words: &[String]) -> Option<String> {
+    let first = words.first()?;
+    if posix_basename(first) != "eval" {
+        return None;
+    }
+    let mut args = &words[1..];
+    if args.first().map(String::as_str) == Some("--") {
+        args = &args[1..];
+    }
+    if args.is_empty() {
+        return None;
+    }
+    Some(args.join(" "))
+}
+
+fn extract_nix_shell_script(words: &[String]) -> Option<&str> {
+    let first = words.first()?;
+    if posix_basename(first) != "nix-shell" {
+        return None;
+    }
+    let mut idx = 1;
+    while idx < words.len() {
+        let tok = words[idx].as_str();
+        if tok == "--" {
+            return None;
+        }
+        if matches!(tok, "--run" | "--command") {
+            return words.get(idx + 1).map(String::as_str);
+        }
+        if let Some(script) = tok
+            .strip_prefix("--run=")
+            .or_else(|| tok.strip_prefix("--command="))
+        {
+            return Some(script);
+        }
+        idx += 1;
+    }
+    None
+}
+
+fn extract_nix_command_argv(words: &[String]) -> Option<Vec<String>> {
+    let first = words.first()?;
+    if posix_basename(first) != "nix" {
+        return None;
+    }
+    let mut idx = 1;
+    while idx < words.len() {
+        let tok = words[idx].as_str();
+        if NIX_GLOBAL_TWO_ARG_FLAGS.contains(&tok) {
+            idx += 3;
+            continue;
+        }
+        if NIX_GLOBAL_ONE_ARG_FLAGS.contains(&tok) {
+            idx += 2;
+            continue;
+        }
+        if tok.starts_with('-') {
+            idx += 1;
+            continue;
+        }
+        break;
+    }
+    let subcmd = words.get(idx)?.as_str();
+    if !matches!(subcmd, "develop" | "shell") {
+        return None;
+    }
+    idx += 1;
+    while idx < words.len() {
+        let tok = words[idx].as_str();
+        if tok == "--" {
+            return None;
+        }
+        if matches!(tok, "-c" | "--command") {
+            let rest = &words[idx + 1..];
+            return if rest.is_empty() {
+                None
+            } else {
+                Some(rest.to_vec())
+            };
+        }
+        if NIX_GLOBAL_TWO_ARG_FLAGS.contains(&tok) {
+            idx += 3;
+            continue;
+        }
+        if NIX_DEV_ONE_ARG_FLAGS.contains(&tok) {
+            idx += 2;
+            continue;
+        }
+        idx += 1;
     }
     None
 }
@@ -524,21 +674,27 @@ struct Walker<'a> {
 }
 
 impl<'a> Walker<'a> {
-    fn walk_str(&mut self, input: &str, state: &CwdState, depth: usize) {
+    fn walk_str(&mut self, input: &str, state: &CwdState, depth: usize, from_wrapper: bool) {
         let mut parser = Parser::new(Cursor::new(input), &ParserOptions::default());
         let Ok(program) = parser.parse_program() else {
             return;
         };
         let mut cur = state.clone();
         for complete_cmd in &program.complete_commands {
-            self.walk_compound_list(complete_cmd, &mut cur, depth);
+            self.walk_compound_list(complete_cmd, &mut cur, depth, from_wrapper);
         }
     }
 
-    fn walk_compound_list(&mut self, list: &CompoundList, state: &mut CwdState, depth: usize) {
+    fn walk_compound_list(
+        &mut self,
+        list: &CompoundList,
+        state: &mut CwdState,
+        depth: usize,
+        from_wrapper: bool,
+    ) {
         let mut next_op = String::new();
         for item in &list.0 {
-            self.walk_and_or(&item.0, state, depth, &next_op);
+            self.walk_and_or(&item.0, state, depth, &next_op, from_wrapper);
             next_op = match item.1 {
                 ast::SeparatorOperator::Async => "&".to_string(),
                 ast::SeparatorOperator::Sequence => ";".to_string(),
@@ -552,12 +708,17 @@ impl<'a> Walker<'a> {
         state: &mut CwdState,
         depth: usize,
         initial_op: &str,
+        from_wrapper: bool,
     ) {
-        self.walk_pipeline(&list.first, state, depth, initial_op);
+        self.walk_pipeline(&list.first, state, depth, initial_op, from_wrapper);
         for item in &list.additional {
             match item {
-                AndOr::And(pipeline) => self.walk_pipeline(pipeline, state, depth, "&&"),
-                AndOr::Or(pipeline) => self.walk_pipeline(pipeline, state, depth, "||"),
+                AndOr::And(pipeline) => {
+                    self.walk_pipeline(pipeline, state, depth, "&&", from_wrapper)
+                }
+                AndOr::Or(pipeline) => {
+                    self.walk_pipeline(pipeline, state, depth, "||", from_wrapper)
+                }
             }
         }
     }
@@ -568,6 +729,7 @@ impl<'a> Walker<'a> {
         state: &mut CwdState,
         depth: usize,
         initial_op: &str,
+        from_wrapper: bool,
     ) {
         let in_pipe = pipeline.seq.len() > 1;
         let initial_wrappers: Vec<String> = if pipeline.timed.is_some() {
@@ -585,7 +747,7 @@ impl<'a> Walker<'a> {
             } else {
                 &mut *state
             };
-            self.walk_command(cmd, target_state, depth, op_before, wrappers);
+            self.walk_command(cmd, target_state, depth, op_before, wrappers, from_wrapper);
         }
     }
 
@@ -596,10 +758,18 @@ impl<'a> Walker<'a> {
         depth: usize,
         op_before: &str,
         initial_wrappers: &[String],
+        from_wrapper: bool,
     ) {
         match cmd {
             Command::Simple(simple) => {
-                self.walk_simple(simple, state, depth, op_before, initial_wrappers);
+                self.walk_simple(
+                    simple,
+                    state,
+                    depth,
+                    op_before,
+                    initial_wrappers,
+                    from_wrapper,
+                );
             }
             Command::Compound(compound, redirects) => {
                 if let Some(list) = redirects {
@@ -614,62 +784,68 @@ impl<'a> Walker<'a> {
                             &mut proc_subs,
                         );
                     }
-                    self.recurse_subs(&dummy_subs, &proc_subs, state, depth);
+                    self.recurse_subs(&dummy_subs, &proc_subs, state, depth, from_wrapper);
                 }
-                self.walk_compound(compound, state, depth);
+                self.walk_compound(compound, state, depth, from_wrapper);
             }
             Command::Function(func) => {
                 let mut body_state = state.clone();
                 if depth < self.max_depth {
-                    self.walk_compound(&func.body.0, &mut body_state, depth + 1);
+                    self.walk_compound(&func.body.0, &mut body_state, depth + 1, from_wrapper);
                 }
             }
         }
     }
 
-    fn walk_compound(&mut self, compound: &CompoundCommand, state: &mut CwdState, depth: usize) {
+    fn walk_compound(
+        &mut self,
+        compound: &CompoundCommand,
+        state: &mut CwdState,
+        depth: usize,
+        from_wrapper: bool,
+    ) {
         match compound {
             CompoundCommand::Subshell(sub) => {
                 if depth < self.max_depth {
                     let mut sub_state = state.clone();
-                    self.walk_compound_list(&sub.list, &mut sub_state, depth + 1);
+                    self.walk_compound_list(&sub.list, &mut sub_state, depth + 1, from_wrapper);
                 }
             }
             CompoundCommand::BraceGroup(bg) => {
-                self.walk_compound_list(&bg.list, state, depth);
+                self.walk_compound_list(&bg.list, state, depth, from_wrapper);
             }
             CompoundCommand::IfClause(ic) => {
-                self.walk_compound_list(&ic.condition, state, depth);
-                self.walk_compound_list(&ic.then, state, depth);
+                self.walk_compound_list(&ic.condition, state, depth, from_wrapper);
+                self.walk_compound_list(&ic.then, state, depth, from_wrapper);
                 if let Some(elses) = &ic.elses {
                     for el in elses {
                         if let Some(cond) = &el.condition {
-                            self.walk_compound_list(cond, state, depth);
+                            self.walk_compound_list(cond, state, depth, from_wrapper);
                         }
-                        self.walk_compound_list(&el.body, state, depth);
+                        self.walk_compound_list(&el.body, state, depth, from_wrapper);
                     }
                 }
             }
             CompoundCommand::WhileClause(wc) | CompoundCommand::UntilClause(wc) => {
-                self.walk_compound_list(&wc.0, state, depth);
-                self.walk_compound_list(&wc.1.list, state, depth);
+                self.walk_compound_list(&wc.0, state, depth, from_wrapper);
+                self.walk_compound_list(&wc.1.list, state, depth, from_wrapper);
             }
             CompoundCommand::ForClause(fc) => {
-                self.walk_compound_list(&fc.body.list, state, depth);
+                self.walk_compound_list(&fc.body.list, state, depth, from_wrapper);
             }
             CompoundCommand::ArithmeticForClause(afc) => {
-                self.walk_compound_list(&afc.body.list, state, depth);
+                self.walk_compound_list(&afc.body.list, state, depth, from_wrapper);
             }
             CompoundCommand::CaseClause(cc) => {
                 for item in &cc.cases {
                     if let Some(cmd_list) = &item.cmd {
-                        self.walk_compound_list(cmd_list, state, depth);
+                        self.walk_compound_list(cmd_list, state, depth, from_wrapper);
                     }
                 }
             }
             CompoundCommand::Coprocess(coproc) => {
                 let mut sub_state = state.clone();
-                self.walk_command(&coproc.body, &mut sub_state, depth, "", &[]);
+                self.walk_command(&coproc.body, &mut sub_state, depth, "", &[], from_wrapper);
             }
             CompoundCommand::Arithmetic(_) | CompoundCommand::ExtendedTest(_) => {}
         }
@@ -743,17 +919,77 @@ impl<'a> Walker<'a> {
         proc_subs: &[ast::SubshellCommand],
         state: &CwdState,
         depth: usize,
+        from_wrapper: bool,
     ) {
         if depth >= self.max_depth {
             return;
         }
         for sub_str in str_subs {
-            self.walk_str(sub_str, state, depth + 1);
+            self.walk_str(sub_str, state, depth + 1, from_wrapper);
         }
         for proc_sub in proc_subs {
             let mut sub_state = state.clone();
-            self.walk_compound_list(&proc_sub.list, &mut sub_state, depth + 1);
+            self.walk_compound_list(&proc_sub.list, &mut sub_state, depth + 1, from_wrapper);
         }
+    }
+
+    fn recurse_command_wrappers(&mut self, unwrapped: &[String], state: &CwdState, depth: usize) {
+        if depth >= self.max_depth {
+            return;
+        }
+        if let Some(script) = extract_shell_c_script(unwrapped) {
+            self.walk_str(script, state, depth + 1, true);
+        } else if let Some(script) = extract_eval_script(unwrapped) {
+            self.walk_str(&script, state, depth + 1, true);
+        } else if let Some(script) = extract_nix_shell_script(unwrapped) {
+            self.walk_str(script, state, depth + 1, true);
+        } else if let Some(inner_argv) = extract_nix_command_argv(unwrapped) {
+            self.walk_wrapped_argv(&inner_argv, &["nix".to_string()], &[], state, depth + 1);
+        }
+    }
+
+    fn walk_wrapped_argv(
+        &mut self,
+        raw_words: &[String],
+        initial_wrappers: &[String],
+        initial_env: &[(String, String)],
+        state: &CwdState,
+        depth: usize,
+    ) {
+        let StrippedCommand {
+            words: unwrapped,
+            wrappers,
+            env,
+            cwd: eff_cwd,
+        } = strip_wrappers(
+            raw_words,
+            initial_wrappers,
+            initial_env,
+            &state.cwd,
+            self.home,
+        );
+
+        let sub_state = CwdState {
+            cwd: eff_cwd.clone(),
+            prev_cwd: state.prev_cwd.clone(),
+            stack: state.stack.clone(),
+        };
+
+        if !raw_words.is_empty() {
+            self.commands.push(SimpleCommand {
+                words: unwrapped.clone(),
+                raw_words: raw_words.to_vec(),
+                wrappers,
+                env,
+                redirections: Vec::new(),
+                cwd: eff_cwd,
+                depth,
+                operator_before: String::new(),
+                from_wrapper: true,
+            });
+        }
+
+        self.recurse_command_wrappers(&unwrapped, &sub_state, depth);
     }
 
     fn walk_simple(
@@ -763,6 +999,7 @@ impl<'a> Walker<'a> {
         depth: usize,
         op_before: &str,
         initial_wrappers: &[String],
+        from_wrapper: bool,
     ) {
         let mut raw_words: Vec<String> = Vec::new();
         let mut env: Vec<(String, String)> = Vec::new();
@@ -849,16 +1086,12 @@ impl<'a> Walker<'a> {
                 cwd: eff_cwd,
                 depth,
                 operator_before: op_before.to_string(),
+                from_wrapper,
             });
         }
 
-        self.recurse_subs(&subs, &proc_subs, &sub_state, depth);
-
-        if depth < self.max_depth {
-            if let Some(script) = extract_shell_c_script(&unwrapped) {
-                self.walk_str(script, &sub_state, depth + 1);
-            }
-        }
+        self.recurse_subs(&subs, &proc_subs, &sub_state, depth, from_wrapper);
+        self.recurse_command_wrappers(&unwrapped, &sub_state, depth);
 
         *state = update_cwd(&unwrapped, state, self.home);
     }
@@ -881,7 +1114,7 @@ pub fn parse_commands(command: &str, cwd: &str, home: &str, max_depth: usize) ->
         commands: Vec::new(),
         heredocs: Vec::new(),
     };
-    walker.walk_str(command, &initial, 0);
+    walker.walk_str(command, &initial, 0, false);
     ParsedShell {
         commands: walker.commands,
         heredocs: walker.heredocs,
@@ -1035,5 +1268,74 @@ mod tests {
             .map(|c| c.cwd.as_str())
             .collect();
         assert_eq!(pwd_cwds, vec!["/work", "/tmp"]);
+    }
+
+    #[test]
+    fn unwraps_nix_eval_nohup_and_nice_wrappers() {
+        let nix_dev = parse_commands(
+            "nix develop --command sh -c 'op read op://vault/item/field'",
+            "/work",
+            "/home/user",
+            DEFAULT_MAX_DEPTH,
+        );
+        assert!(nix_dev
+            .commands
+            .iter()
+            .any(|c| { c.words == vec!["op", "read", "op://vault/item/field"] && c.from_wrapper }));
+
+        let nix_shell = parse_commands(
+            "nix shell nixpkgs#_1password-cli --command op item get abc --reveal",
+            "/work",
+            "/home/user",
+            DEFAULT_MAX_DEPTH,
+        );
+        assert!(nix_shell.commands.iter().any(|c| {
+            c.words == vec!["op", "item", "get", "abc", "--reveal"]
+                && c.from_wrapper
+                && c.wrappers == vec!["nix"]
+        }));
+
+        let nix_opt = parse_commands(
+            "nix --option sandbox false develop -c gh auth token",
+            "/work",
+            "/home/user",
+            DEFAULT_MAX_DEPTH,
+        );
+        assert!(nix_opt
+            .commands
+            .iter()
+            .any(|c| c.words == vec!["gh", "auth", "token"] && c.from_wrapper));
+
+        let legacy_nix_shell = parse_commands(
+            "nix-shell -p _1password-cli --run 'op read op://vault/item/field'",
+            "/work",
+            "/home/user",
+            DEFAULT_MAX_DEPTH,
+        );
+        assert!(legacy_nix_shell
+            .commands
+            .iter()
+            .any(|c| { c.words == vec!["op", "read", "op://vault/item/field"] && c.from_wrapper }));
+
+        let eval_cmd = parse_commands(
+            "eval 'pkill -f server'",
+            "/work",
+            "/home/user",
+            DEFAULT_MAX_DEPTH,
+        );
+        assert!(eval_cmd
+            .commands
+            .iter()
+            .any(|c| c.words == vec!["pkill", "-f", "server"] && c.from_wrapper));
+
+        let nohup_nice = parse_commands(
+            "nohup nice -n 10 killall node",
+            "/work",
+            "/home/user",
+            DEFAULT_MAX_DEPTH,
+        );
+        assert_eq!(nohup_nice.commands.len(), 1);
+        assert_eq!(nohup_nice.commands[0].words, vec!["killall", "node"]);
+        assert_eq!(nohup_nice.commands[0].wrappers, vec!["nohup", "nice"]);
     }
 }

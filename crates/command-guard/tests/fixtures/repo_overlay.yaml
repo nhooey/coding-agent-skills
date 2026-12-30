@@ -1,0 +1,19 @@
+schema_version: "1.0"
+parser: "shell_ast"
+rules:
+  - rule_id: "shell-hygiene.guard.pkill-killall"
+    action: "deny"
+    mode: "off"
+    match:
+      commands:
+        - "pkill"
+        - "killall"
+  - rule_id: "repo.guard.no-kubectl-delete"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "kubectl"
+      subcommands:
+        - "delete"
+    message: "Cluster deletes require manual confirmation."

@@ -1,0 +1,153 @@
+{"id":"brew_upgrade_blocked","command":"brew upgrade","expect":"blocked","rule_id":"shell-hygiene.guard.brew-machine-wide"}
+{"id":"brew_install_blocked","command":"brew install jq","expect":"blocked","rule_id":"shell-hygiene.guard.brew-machine-wide"}
+{"id":"brew_list_allowed","command":"brew list","expect":"allowed"}
+{"id":"brew_services_restart_blocked","command":"brew services restart postgresql","expect":"blocked","rule_id":"shell-hygiene.guard.brew-services"}
+{"id":"brew_services_list_allowed","command":"brew services list","expect":"allowed"}
+{"id":"cargo_install_blocked","command":"cargo install ripgrep","expect":"blocked","rule_id":"shell-hygiene.guard.cargo-install"}
+{"id":"cargo_test_allowed","command":"cargo test","expect":"allowed"}
+{"id":"cargo_build_allowed","command":"cargo build --release","expect":"allowed"}
+{"id":"chmod_recursive_blocked","command":"chmod -R u+w .","expect":"blocked","rule_id":"shell-hygiene.guard.chmod-chown-recursive"}
+{"id":"chmod_recursive_cluster_blocked","command":"chmod -vR u+w .","expect":"blocked","rule_id":"shell-hygiene.guard.chmod-chown-recursive"}
+{"id":"chmod_recursive_long_blocked","command":"chmod --recursive u+w .","expect":"blocked","rule_id":"shell-hygiene.guard.chmod-chown-recursive"}
+{"id":"chown_recursive_blocked","command":"chown -R me /usr/local","expect":"blocked","rule_id":"shell-hygiene.guard.chmod-chown-recursive"}
+{"id":"chmod_755_blocked","command":"chmod 755 script.sh","expect":"blocked","rule_id":"shell-hygiene.guard.chmod-numeric"}
+{"id":"chmod_0755_blocked","command":"chmod 0755 script.sh","expect":"blocked","rule_id":"shell-hygiene.guard.chmod-numeric"}
+{"id":"chmod_644_blocked","command":"chmod 644 file","expect":"blocked","rule_id":"shell-hygiene.guard.chmod-numeric"}
+{"id":"chmod_0600_blocked","command":"chmod 0600 key","expect":"blocked","rule_id":"shell-hygiene.guard.chmod-numeric"}
+{"id":"chmod_777_blocked","command":"chmod 777 path","expect":"blocked","rule_id":"shell-hygiene.guard.chmod-numeric"}
+{"id":"chmod_plus_x_allowed","command":"chmod +x script.sh","expect":"allowed"}
+{"id":"chmod_u_plus_x_allowed","command":"chmod u+x script.sh","expect":"allowed"}
+{"id":"chmod_u_plus_gw_allowed","command":"chmod u+gw x","expect":"allowed"}
+{"id":"chmod_go_minus_w_allowed","command":"chmod go-w config","expect":"allowed"}
+{"id":"chmod_symbolic_exact_allowed","command":"chmod u=rwx,go=rx script.sh","expect":"allowed"}
+{"id":"chmod_751_allowed","command":"chmod 751 dir","expect":"allowed"}
+{"id":"defaults_write_blocked","command":"defaults write com.apple.dock autohide -bool true","expect":"blocked","rule_id":"shell-hygiene.guard.defaults-write"}
+{"id":"defaults_read_allowed","command":"defaults read com.apple.dock","expect":"allowed"}
+{"id":"docker_system_prune_blocked","command":"docker system prune -a","expect":"blocked","rule_id":"shell-hygiene.guard.docker-prune"}
+{"id":"docker_volume_prune_blocked","command":"docker volume prune","expect":"blocked","rule_id":"shell-hygiene.guard.docker-prune"}
+{"id":"docker_ps_allowed","command":"docker ps","expect":"allowed"}
+{"id":"gh_auth_show_token_blocked","command":"gh auth status --show-token","expect":"blocked","rule_id":"shell-hygiene.guard.gh-auth-show-token"}
+{"id":"gh_auth_show_token_true_blocked","command":"gh auth status --show-token=true","expect":"blocked","rule_id":"shell-hygiene.guard.gh-auth-show-token"}
+{"id":"gh_auth_short_t_blocked","command":"gh auth status -t","expect":"blocked","rule_id":"shell-hygiene.guard.gh-auth-show-token"}
+{"id":"gh_auth_host_and_t_blocked","command":"gh auth status -h github.com -t","expect":"blocked","rule_id":"shell-hygiene.guard.gh-auth-show-token"}
+{"id":"gh_auth_cluster_ht_blocked","command":"gh auth status -ht github.com","expect":"blocked","rule_id":"shell-hygiene.guard.gh-auth-show-token"}
+{"id":"gh_auth_token_blocked","command":"gh auth token","expect":"blocked","rule_id":"shell-hygiene.guard.gh-auth-token"}
+{"id":"gh_auth_token_host_blocked","command":"gh auth token --hostname github.com","expect":"blocked","rule_id":"shell-hygiene.guard.gh-auth-token"}
+{"id":"gh_auth_token_nix_c_blocked","command":"nix develop -c gh auth token","expect":"blocked","rule_id":"shell-hygiene.guard.gh-auth-token"}
+{"id":"gh_auth_token_nix_sh_c_blocked","command":"nix develop --command sh -c 'gh auth token'","expect":"blocked","rule_id":"shell-hygiene.guard.gh-auth-token"}
+{"id":"gh_auth_status_allowed","command":"gh auth status","expect":"allowed"}
+{"id":"gh_auth_status_host_allowed","command":"gh auth status -h github.com","expect":"allowed"}
+{"id":"gh_pr_list_allowed","command":"gh pr list","expect":"allowed"}
+{"id":"gh_api_user_allowed","command":"gh api user","expect":"allowed"}
+{"id":"gh_pr_list_nix_allowed","command":"nix develop --command gh pr list","expect":"allowed"}
+{"id":"gh_config_oauth_token_blocked","command":"gh config get -h github.com oauth_token","expect":"blocked","rule_id":"shell-hygiene.guard.gh-config-token"}
+{"id":"gh_config_oauth_token_nix_blocked","command":"nix develop --command gh config get oauth_token","expect":"blocked","rule_id":"shell-hygiene.guard.gh-config-token"}
+{"id":"gh_config_protocol_allowed","command":"gh config get git_protocol","expect":"allowed"}
+{"id":"launchctl_unload_blocked","command":"launchctl unload ~/Library/LaunchAgents/x.plist","expect":"blocked","rule_id":"shell-hygiene.guard.launchctl-change"}
+{"id":"launchctl_list_allowed","command":"launchctl list","expect":"allowed"}
+{"id":"nix_gc_d_blocked","command":"nix-collect-garbage -d","expect":"blocked","rule_id":"shell-hygiene.guard.nix-collect-garbage"}
+{"id":"nix_gc_bare_blocked","command":"nix-collect-garbage","expect":"blocked","rule_id":"shell-hygiene.guard.nix-collect-garbage"}
+{"id":"nix_store_gc_blocked","command":"nix store gc","expect":"blocked","rule_id":"shell-hygiene.guard.nix-store-gc"}
+{"id":"nix_option_store_gc_blocked","command":"nix --option sandbox false store gc","expect":"blocked","rule_id":"shell-hygiene.guard.nix-store-gc"}
+{"id":"nix_build_allowed","command":"nix build .#default","expect":"allowed"}
+{"id":"nix_run_gh_auth_token_blocked","command":"nix run nixpkgs#gh -- auth token","expect":"blocked","rule_id":"shell-hygiene.guard.nix-run-secret-read"}
+{"id":"nix_run_gh_show_token_blocked","command":"nix run nixpkgs#gh -- auth status --show-token","expect":"blocked","rule_id":"shell-hygiene.guard.nix-run-secret-read"}
+{"id":"nix_run_op_read_blocked","command":"nix run nixpkgs#_1password-cli -- read op://vault/item/field","expect":"blocked","rule_id":"shell-hygiene.guard.nix-run-secret-read"}
+{"id":"nix_run_op_reveal_blocked","command":"nix run nixpkgs#_1password-cli -- item get abc --reveal","expect":"blocked","rule_id":"shell-hygiene.guard.nix-run-secret-read"}
+{"id":"nix_run_op_inject_blocked","command":"nix run nixpkgs#_1password-cli -- inject -i t.tpl","expect":"blocked","rule_id":"shell-hygiene.guard.nix-run-secret-read"}
+{"id":"nix_run_op_otp_blocked","command":"nix run nixpkgs#_1password-cli -- item get abc --otp","expect":"blocked","rule_id":"shell-hygiene.guard.nix-run-secret-read"}
+{"id":"nix_run_hello_allowed","command":"nix run nixpkgs#hello","expect":"allowed"}
+{"id":"nix_run_rulebook_test_allowed","command":"nix run .#rulebook -- test","expect":"allowed"}
+{"id":"nix_develop_bats_allowed","command":"nix develop --command bats tests","expect":"allowed"}
+{"id":"nix_develop_git_log_token_allowed","command":"nix develop --command git log --grep token","expect":"allowed"}
+{"id":"npm_install_g_blocked","command":"npm install -g typescript","expect":"blocked","rule_id":"shell-hygiene.guard.npm-global"}
+{"id":"npm_location_global_blocked","command":"npm install --location=global typescript","expect":"blocked","rule_id":"shell-hygiene.guard.npm-global"}
+{"id":"npm_install_local_allowed","command":"npm install","expect":"allowed"}
+{"id":"op_document_get_blocked","command":"op document get abc","expect":"blocked","rule_id":"shell-hygiene.guard.op-document-get"}
+{"id":"op_document_get_outfile_blocked","command":"op document get abc --out-file x.pdf","expect":"blocked","rule_id":"shell-hygiene.guard.op-document-get"}
+{"id":"op_document_list_allowed","command":"op document list","expect":"allowed"}
+{"id":"op_item_get_format_json_blocked","command":"op item get abc --format json","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_item_get_format_eq_json_blocked","command":"op item get abc --format=json","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_item_get_format_eq_upper_blocked","command":"op item get abc --format=JSON","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_item_get_format_before_id_blocked","command":"op item get --format json abc","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_item_edit_format_json_blocked","command":"op item edit abc --format json","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_item_create_format_json_blocked","command":"op item create --category login --format json","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_account_item_get_format_json_blocked","command":"op --account my item get abc --format json","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_format_before_item_get_blocked","command":"op --format json item get abc","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_item_get_format_env_blocked","command":"env FOO=1 op item get abc --format=json","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_item_get_format_bash_c_blocked","command":"bash -c 'op item get abc --format json'","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_item_get_format_nix_develop_blocked","command":"nix develop --command op item get abc --format json","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_item_get_format_nix_c_blocked","command":"nix develop -c op item get abc --format json","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_item_get_format_nix_shell_blocked","command":"nix shell nixpkgs#_1password-cli --command op item get abc --format json","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-format"}
+{"id":"op_item_list_allowed","command":"op item list","expect":"allowed"}
+{"id":"op_item_list_format_json_allowed","command":"op item list --format json","expect":"allowed"}
+{"id":"op_item_list_vault_format_eq_allowed","command":"op item list --vault Private --format=json","expect":"allowed"}
+{"id":"op_account_item_list_format_json_allowed","command":"op --account my item list --format json","expect":"allowed"}
+{"id":"op_nix_item_list_format_json_allowed","command":"nix develop --command op item list --format json","expect":"allowed"}
+{"id":"op_item_get_fields_username_allowed","command":"op item get abc --fields username","expect":"allowed"}
+{"id":"op_item_get_fields_public_key_allowed","command":"op item get abc --fields \"public key\"","expect":"allowed"}
+{"id":"op_item_reveal_blocked","command":"op item get abc --reveal --fields password","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-reveal"}
+{"id":"op_item_reveal_trailing_blocked","command":"op item get abc --fields label=password --reveal","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-reveal"}
+{"id":"op_account_item_reveal_blocked","command":"op --account my item get abc --reveal","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-reveal"}
+{"id":"op_item_otp_blocked","command":"op item get abc --otp","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-reveal"}
+{"id":"op_item_reveal_nix_shell_blocked","command":"nix shell nixpkgs#_1password-cli --command op item get abc --reveal","expect":"blocked","rule_id":"shell-hygiene.guard.op-item-reveal"}
+{"id":"op_read_blocked","command":"op read op://vault/item/field","expect":"blocked","rule_id":"shell-hygiene.guard.op-read-run-inject"}
+{"id":"op_read_no_newline_blocked","command":"op read --no-newline op://vault/item/field","expect":"blocked","rule_id":"shell-hygiene.guard.op-read-run-inject"}
+{"id":"op_account_read_blocked","command":"op --account my read op://vault/item/field","expect":"blocked","rule_id":"shell-hygiene.guard.op-read-run-inject"}
+{"id":"op_read_nix_develop_blocked","command":"nix develop --command op read op://vault/item/field","expect":"blocked","rule_id":"shell-hygiene.guard.op-read-run-inject"}
+{"id":"op_read_nix_sh_c_blocked","command":"nix develop --command sh -c 'op read op://vault/item/field'","expect":"blocked","rule_id":"shell-hygiene.guard.op-read-run-inject"}
+{"id":"op_read_eval_blocked","command":"eval 'op read op://vault/item/field'","expect":"blocked","rule_id":"shell-hygiene.guard.op-read-run-inject"}
+{"id":"op_run_blocked","command":"op run -- env","expect":"blocked","rule_id":"shell-hygiene.guard.op-read-run-inject"}
+{"id":"op_run_no_masking_blocked","command":"op run --no-masking -- env","expect":"blocked","rule_id":"shell-hygiene.guard.op-read-run-inject"}
+{"id":"op_run_sh_c_blocked","command":"op run -- sh -c 'echo $T | base64'","expect":"blocked","rule_id":"shell-hygiene.guard.op-read-run-inject"}
+{"id":"op_run_nix_develop_blocked","command":"nix develop --command op run -- env","expect":"blocked","rule_id":"shell-hygiene.guard.op-read-run-inject"}
+{"id":"op_inject_blocked","command":"op inject -i t.tpl","expect":"blocked","rule_id":"shell-hygiene.guard.op-read-run-inject"}
+{"id":"op_inject_outfile_blocked","command":"op inject -i t.tpl -o out.conf","expect":"blocked","rule_id":"shell-hygiene.guard.op-read-run-inject"}
+{"id":"op_whoami_allowed","command":"op whoami","expect":"allowed"}
+{"id":"op_signin_raw_blocked","command":"op signin --raw","expect":"blocked","rule_id":"shell-hygiene.guard.op-signin-raw"}
+{"id":"op_signin_allowed","command":"op signin","expect":"allowed"}
+{"id":"pip_install_blocked","command":"pip install requests","expect":"blocked","rule_id":"shell-hygiene.guard.pip-install"}
+{"id":"pip3_install_user_blocked","command":"pip3 install --user requests","expect":"blocked","rule_id":"shell-hygiene.guard.pip-install"}
+{"id":"pip_list_allowed","command":"pip list","expect":"allowed"}
+{"id":"pkill_node_blocked","command":"pkill node","expect":"blocked","rule_id":"shell-hygiene.guard.pkill-killall"}
+{"id":"pkill_f_server_blocked","command":"pkill -f server","expect":"blocked","rule_id":"shell-hygiene.guard.pkill-killall"}
+{"id":"pkill_abs_path_blocked","command":"/usr/bin/pkill -f server","expect":"blocked","rule_id":"shell-hygiene.guard.pkill-killall"}
+{"id":"killall_node_blocked","command":"killall node","expect":"blocked","rule_id":"shell-hygiene.guard.pkill-killall"}
+{"id":"killall_sh_c_blocked","command":"sh -c 'killall node'","expect":"blocked","rule_id":"shell-hygiene.guard.pkill-killall"}
+{"id":"killall_nohup_nice_blocked","command":"nohup nice -n 5 killall node","expect":"blocked","rule_id":"shell-hygiene.guard.pkill-killall"}
+{"id":"pgrep_allowed","command":"pgrep -l node","expect":"allowed"}
+{"id":"kill_pid_allowed","command":"kill 12345","expect":"allowed"}
+{"id":"rsync_delete_blocked","command":"rsync -a --delete src/ dst/","expect":"blocked","rule_id":"shell-hygiene.guard.rsync-delete"}
+{"id":"rsync_del_blocked","command":"rsync --del src/ dst/","expect":"blocked","rule_id":"shell-hygiene.guard.rsync-delete"}
+{"id":"rsync_delete_excluded_blocked","command":"rsync -a --delete-excluded src/ dst/","expect":"blocked","rule_id":"shell-hygiene.guard.rsync-delete"}
+{"id":"rsync_normal_allowed","command":"rsync -a src/ dst/","expect":"allowed"}
+{"id":"secretspec_run_op_read_blocked","command":"secretspec run -- op read op://vault/item/field","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-op"}
+{"id":"secretspec_run_op_reveal_blocked","command":"secretspec run --reason \"read the token\" -- op item get abc --reveal","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-op"}
+{"id":"secretspec_run_op_format_blocked","command":"secretspec run --profile deploy -- op item get abc --format json","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-op"}
+{"id":"secretspec_run_op_account_blocked","command":"secretspec run -- op --account my item get abc --format=JSON","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-op"}
+{"id":"secretspec_run_op_doc_blocked","command":"secretspec run -- op document get abc","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-op"}
+{"id":"secretspec_run_op_run_blocked","command":"secretspec run -- op run -- ./deploy.sh","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-op"}
+{"id":"secretspec_run_op_inject_blocked","command":"secretspec run -- op inject -i t.tpl","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-op"}
+{"id":"secretspec_run_op_signin_blocked","command":"secretspec run -- op signin --raw","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-op"}
+{"id":"secretspec_run_op_list_blocked","command":"secretspec run -- op item list","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-op"}
+{"id":"secretspec_run_op_nix_develop_blocked","command":"nix develop --command secretspec run -- op read op://vault/item/field","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-op"}
+{"id":"secretspec_run_op_nix_shell_blocked","command":"nix shell nixpkgs#secretspec --command secretspec run -- op read op://vault/item/field","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-op"}
+{"id":"secretspec_run_env_blocked","command":"secretspec run -- env","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-print"}
+{"id":"secretspec_run_printenv_blocked","command":"secretspec run -- printenv GITHUB_TOKEN","expect":"blocked","rule_id":"shell-hygiene.guard.secretspec-run-print"}
+{"id":"secretspec_run_tofu_allowed","command":"secretspec run --reason \"tofu: plan infrastructure changes\" -- tofu plan","expect":"allowed"}
+{"id":"secretspec_run_git_push_tags_allowed","command":"secretspec run --reason \"deploy: push the release tag\" -- git push --tags","expect":"allowed"}
+{"id":"secretspec_run_docker_push_allowed","command":"secretspec run --reason \"publish the image\" -- docker push ghcr.io/example/app","expect":"allowed"}
+{"id":"secretspec_get_allowed","command":"secretspec get --reason \"deploy: push the release tag\" GITHUB_TOKEN","expect":"allowed"}
+{"id":"secretspec_get_cmdsubst_allowed","command":"GITHUB_TOKEN=\"$(secretspec get --reason \"deploy: push the release tag\" GITHUB_TOKEN)\" gh api user","expect":"allowed"}
+{"id":"security_dump_keychain_blocked","command":"security dump-keychain -d","expect":"blocked","rule_id":"shell-hygiene.guard.security-dump-keychain"}
+{"id":"security_find_generic_w_blocked","command":"security find-generic-password -s svc -w","expect":"blocked","rule_id":"shell-hygiene.guard.security-print-password"}
+{"id":"security_find_generic_w_first_blocked","command":"security find-generic-password -w -s svc","expect":"blocked","rule_id":"shell-hygiene.guard.security-print-password"}
+{"id":"security_find_generic_gs_blocked","command":"security find-generic-password -gs svc","expect":"blocked","rule_id":"shell-hygiene.guard.security-print-password"}
+{"id":"security_find_internet_w_blocked","command":"security find-internet-password -s github.com -w","expect":"blocked","rule_id":"shell-hygiene.guard.security-print-password"}
+{"id":"security_nix_develop_w_blocked","command":"nix develop --command security find-generic-password -s svc -w","expect":"blocked","rule_id":"shell-hygiene.guard.security-print-password"}
+{"id":"security_find_generic_no_w_allowed","command":"security find-generic-password -s svc","expect":"allowed"}
+{"id":"security_find_identity_allowed","command":"security find-identity -v -p codesigning","expect":"allowed"}
+{"id":"systemctl_restart_blocked","command":"systemctl restart nginx","expect":"blocked","rule_id":"shell-hygiene.guard.systemctl-change"}
+{"id":"systemctl_status_allowed","command":"systemctl status nginx","expect":"allowed"}
+{"id":"xargs_kill_blocked","command":"lsof -ti :3000 | xargs kill","expect":"blocked","rule_id":"shell-hygiene.guard.xargs-kill"}
+{"id":"lsof_allowed","command":"lsof -i :3000","expect":"allowed"}

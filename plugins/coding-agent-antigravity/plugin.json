@@ -1,0 +1,10 @@
+{
+  "name": "coding-agent-skills",
+  "version": "0.1.0",
+  "description": "Antigravity PreToolUse hooks from coding-agent-skills enforced by the compiled Rust command-guard binary across shell-hygiene, shell-hygiene-secrets, scoped search paths, dotenv writes, scratchpad scripts, and tool-call chains.",
+  "author": {
+    "name": "Neil Hooey"
+  },
+  "homepage": "https://github.com/nhooey/coding-agent-skills",
+  "repository": "https://github.com/nhooey/coding-agent-skills"
+}

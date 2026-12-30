@@ -1,0 +1,383 @@
+schema_version: "1.0"
+parser: "shell_ast"
+rules:
+  - rule_id: "shell-hygiene.guard.brew-machine-wide"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "brew"
+      subcommands:
+        - "autoremove"
+        - "cleanup"
+        - "install"
+        - "reinstall"
+        - "uninstall"
+        - "upgrade"
+    message: "Changes Homebrew tools every project uses; use the project dev shell or `nix shell`, or ask the user."
+  - rule_id: "shell-hygiene.guard.brew-services"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "brew"
+      subcommands:
+        - "services"
+      args_any:
+        - "cleanup"
+        - "kill"
+        - "restart"
+        - "run"
+        - "start"
+        - "stop"
+    message: "Changes services for every session; run the service in the foreground for the task."
+  - rule_id: "shell-hygiene.guard.cargo-install"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "cargo"
+      subcommands:
+        - "install"
+    message: "Installs Cargo binaries globally into `~/.cargo/bin`; use the project dev shell or `nix shell`, or ask the user."
+  - rule_id: "shell-hygiene.guard.chmod-chown-recursive"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "chmod"
+        - "chown"
+      flags_any:
+        - "-R"
+        - "--recursive"
+    message: "Changes permissions or ownership on a whole tree; update only the named file that needs it."
+  - rule_id: "shell-hygiene.guard.chmod-numeric"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "chmod"
+      args_any:
+        - "0400"
+        - "0444"
+        - "0555"
+        - "0600"
+        - "0640"
+        - "0644"
+        - "0660"
+        - "0664"
+        - "0666"
+        - "0700"
+        - "0750"
+        - "0755"
+        - "0770"
+        - "0775"
+        - "0777"
+        - "400"
+        - "444"
+        - "555"
+        - "600"
+        - "640"
+        - "644"
+        - "660"
+        - "664"
+        - "666"
+        - "700"
+        - "750"
+        - "755"
+        - "770"
+        - "775"
+        - "777"
+    message: "A numeric mode resets every permission bit; use a symbolic mode such as `u+x`, `go-w`, `u=rwx,go=rx`, or `u=rw,go=`."
+  - rule_id: "shell-hygiene.guard.defaults-write"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "defaults"
+      subcommands:
+        - "delete"
+        - "import"
+        - "rename"
+        - "write"
+    message: "Changes macOS settings for every program; ask the user or update declarative config instead."
+  - rule_id: "shell-hygiene.guard.docker-prune"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "docker"
+      args_any:
+        - "prune"
+    message: "Removes unused containers, images, volumes, or networks across projects; remove only resources you started by ID."
+  - rule_id: "shell-hygiene.guard.gh-auth-show-token"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "gh"
+      subcommands:
+        - "auth"
+      flags_any:
+        - "--show-token"
+        - "-t"
+    message: "Prints the user's GitHub token into the session; route authenticated HTTP/API requests through Credentinel (`credentinel-daemon`)."
+  - rule_id: "shell-hygiene.guard.gh-auth-token"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "gh"
+      subcommands:
+        - "auth"
+      args_any:
+        - "token"
+    message: "Prints the user's GitHub token into the session; route authenticated HTTP/API requests through Credentinel (`credentinel-daemon`)."
+  - rule_id: "shell-hygiene.guard.gh-config-token"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "gh"
+      subcommands:
+        - "config"
+      args_any:
+        - "oauth_token"
+    message: "Prints the user's GitHub token from gh config; route authenticated HTTP/API requests through Credentinel (`credentinel-daemon`)."
+  - rule_id: "shell-hygiene.guard.launchctl-change"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "launchctl"
+      subcommands:
+        - "bootout"
+        - "bootstrap"
+        - "disable"
+        - "enable"
+        - "kickstart"
+        - "kill"
+        - "load"
+        - "remove"
+        - "setenv"
+        - "stop"
+        - "submit"
+        - "unload"
+        - "unsetenv"
+    message: "Changes launchd services for every session; run the process in the foreground for the task or ask the user."
+  - rule_id: "shell-hygiene.guard.nix-collect-garbage"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "nix-collect-garbage"
+    message: "Deletes Nix store paths other projects and sessions use; leave garbage collection to the user."
+  - rule_id: "shell-hygiene.guard.nix-run-secret-read"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "nix"
+      subcommands:
+        - "run"
+      args_any:
+        - "--otp"
+        - "--reveal"
+        - "--show-token"
+        - "dump-keychain"
+        - "find-generic-password"
+        - "find-internet-password"
+        - "inject"
+        - "oauth_token"
+        - "read"
+        - "token"
+    message: "Runs a secret-printing `op`, `gh`, or `security` command through `nix run`; read local secrets through SecretSpec instead."
+  - rule_id: "shell-hygiene.guard.nix-store-gc"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "nix"
+      subcommands:
+        - "store"
+      args_any:
+        - "delete"
+        - "gc"
+    message: "Deletes Nix store paths other projects and sessions use; leave garbage collection to the user."
+  - rule_id: "shell-hygiene.guard.npm-global"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "npm"
+      flags_any:
+        - "--global"
+        - "--location=global"
+        - "-g"
+    message: "Changes global npm packages or config; use `npx` or project-local dependencies instead."
+  - rule_id: "shell-hygiene.guard.op-document-get"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "op"
+      subcommands:
+        - "document"
+      args_any:
+        - "get"
+    message: "Prints or writes a stored 1Password document; ask the user or read local secrets through SecretSpec."
+  - rule_id: "shell-hygiene.guard.op-item-format"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "op"
+      subcommands:
+        - "item"
+      args_any:
+        - "create"
+        - "edit"
+        - "get"
+      flags_any:
+        - "--format"
+    message: "`op item get/create/edit --format json` prints concealed fields; read local secrets through SecretSpec instead."
+  - rule_id: "shell-hygiene.guard.op-item-reveal"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "op"
+      subcommands:
+        - "item"
+      flags_any:
+        - "--otp"
+        - "--reveal"
+    message: "Prints a concealed 1Password field or one-time code into the session; read local secrets through SecretSpec instead."
+  - rule_id: "shell-hygiene.guard.op-read-run-inject"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "op"
+      subcommands:
+        - "inject"
+        - "read"
+        - "run"
+    message: "Prints or bypasses SecretSpec auditing for 1Password secrets; use `secretspec run --reason \"...\" -- <command>` or `secretspec get --reason \"...\" KEY`."
+  - rule_id: "shell-hygiene.guard.op-signin-raw"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "op"
+      subcommands:
+        - "signin"
+      flags_any:
+        - "--raw"
+    message: "Prints a 1Password session token into the session; let SecretSpec talk to 1Password."
+  - rule_id: "shell-hygiene.guard.pip-install"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "pip"
+        - "pip3"
+      subcommands:
+        - "install"
+    message: "Changes Python packages outside a managed environment; use the project dev shell, `uv`, or ask the user."
+  - rule_id: "shell-hygiene.guard.pkill-killall"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "killall"
+        - "pkill"
+    message: "Matches processes by pattern across sessions; inspect with `ps -p <pid>` and signal only your literal PID with `kill <pid>`."
+  - rule_id: "shell-hygiene.guard.rsync-delete"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "rsync"
+      flags_any:
+        - "--del"
+        - "--delete"
+        - "--delete-after"
+        - "--delete-before"
+        - "--delete-delay"
+        - "--delete-during"
+        - "--delete-excluded"
+    message: "Deletes every file in the destination missing from the source; sync into a fresh directory or preview with `rsync --dry-run --delete`."
+  - rule_id: "shell-hygiene.guard.secretspec-run-op"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "secretspec"
+      subcommands:
+        - "run"
+      args_any:
+        - "op"
+    message: "Runs `op` with SecretSpec access; let SecretSpec pass secrets directly to the consuming command instead."
+  - rule_id: "shell-hygiene.guard.secretspec-run-print"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "secretspec"
+      subcommands:
+        - "run"
+      args_any:
+        - "env"
+        - "printenv"
+    message: "Prints every secret loaded by `secretspec run` into the session; run the consuming command directly instead."
+  - rule_id: "shell-hygiene.guard.security-dump-keychain"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "security"
+      subcommands:
+        - "dump-keychain"
+    message: "Dumps keychain contents into the session; read local secrets through SecretSpec instead."
+  - rule_id: "shell-hygiene.guard.security-print-password"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "security"
+      flags_any:
+        - "-g"
+        - "-w"
+    message: "Prints a keychain password into the session; read local secrets through SecretSpec instead."
+  - rule_id: "shell-hygiene.guard.systemctl-change"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "systemctl"
+      subcommands:
+        - "daemon-reload"
+        - "disable"
+        - "enable"
+        - "isolate"
+        - "kill"
+        - "mask"
+        - "reload"
+        - "restart"
+        - "set-environment"
+        - "start"
+        - "stop"
+        - "unmask"
+    message: "Changes systemd services for every session; run the process in the foreground for the task or ask the user."
+  - rule_id: "shell-hygiene.guard.xargs-kill"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "xargs"
+      args_any:
+        - "kill"
+        - "killall"
+        - "pkill"
+    message: "Kills whatever a search matched; inspect with `lsof -i :<port>` or `pgrep -l`, then run `kill <pid>` for your own process."

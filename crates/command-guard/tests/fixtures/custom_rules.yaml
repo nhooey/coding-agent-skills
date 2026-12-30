@@ -1,0 +1,12 @@
+schema_version: "1.0"
+parser: "shell_ast"
+rules:
+  - rule_id: "custom.guard.terraform-destroy"
+    action: "deny"
+    mode: "error"
+    match:
+      commands:
+        - "terraform"
+      subcommands:
+        - "destroy"
+    message: "Do not run terraform destroy automatically."

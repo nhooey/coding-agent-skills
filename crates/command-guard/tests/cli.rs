@@ -7,9 +7,15 @@ use std::process::{Command, Stdio};
 use serde_json::{json, Value};
 use tempfile::tempdir;
 
-fn run_bin(payload: &Value, home: &std::path::Path, extra_env: &[(&str, &str)]) -> String {
+fn run_bin_args(
+    args: &[&str],
+    payload: &Value,
+    home: &std::path::Path,
+    extra_env: &[(&str, &str)],
+) -> String {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_command-guard"));
-    cmd.env_clear()
+    cmd.args(args)
+        .env_clear()
         .env("HOME", home)
         .env("TMPDIR", home.join("tmp"))
         .stdin(Stdio::piped())
@@ -32,6 +38,10 @@ fn run_bin(payload: &Value, home: &std::path::Path, extra_env: &[(&str, &str)]) 
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8(out.stdout).unwrap()
+}
+
+fn run_bin(payload: &Value, home: &std::path::Path, extra_env: &[(&str, &str)]) -> String {
+    run_bin_args(&[], payload, home, extra_env)
 }
 
 #[test]
@@ -123,4 +133,193 @@ fn hooks_json_registers_session_start_dirty_guard_and_s6b_matcher() {
             "command-guard matcher `{matcher}` missing `{tool}`"
         );
     }
+}
+
+#[test]
+fn dual_harness_envelopes_enforce_bundled_shell_hygiene_rules() {
+    let dir = tempdir().unwrap();
+    fs::create_dir_all(
+        dir.path()
+            .join(".gemini/antigravity-cli/skills/shell-hygiene"),
+    )
+    .unwrap();
+
+    // Claude Code Bash payload -> hookSpecificOutput deny for op item get --format json
+    let claude_deny = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "op item get abc --format json"},
+        "cwd": "/work",
+        "session_id": "sess-claude"
+    });
+    let claude_out = run_bin(&claude_deny, dir.path(), &[]);
+    let claude_resp: Value = serde_json::from_str(claude_out.trim()).unwrap();
+    assert_eq!(
+        claude_resp["hookSpecificOutput"]["permissionDecision"],
+        "deny"
+    );
+    assert!(
+        claude_resp["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+            .contains("shell-hygiene.guard.op-item-format")
+    );
+
+    // Claude Code Bash payload -> allowed for op item list --format json
+    let claude_allow = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "op item list --format json"},
+        "cwd": "/work",
+        "session_id": "sess-claude"
+    });
+    assert_eq!(run_bin(&claude_allow, dir.path(), &[]), "");
+
+    // Native Antigravity protojson payload -> strict {"decision":"deny","reason":"..."}
+    let agy_deny = json!({
+        "hookEventName": "PreToolUse",
+        "cwd": "/work",
+        "conversationId": "conv-agy",
+        "toolCall": {
+            "id": "toolu_01",
+            "name": "run_command",
+            "args": {"CommandLine": "nix develop --command op item get abc --format json"}
+        }
+    });
+    let agy_out = run_bin(&agy_deny, dir.path(), &[]);
+    let agy_resp: Value = serde_json::from_str(agy_out.trim()).unwrap();
+    assert_eq!(agy_resp["decision"], "deny");
+    assert!(agy_resp.get("hookSpecificOutput").is_none());
+    assert!(agy_resp["reason"]
+        .as_str()
+        .unwrap()
+        .contains("shell-hygiene.guard.op-item-format"));
+
+    // Native Antigravity protojson payload -> allowed for op item list --format json
+    let agy_allow = json!({
+        "hookEventName": "PreToolUse",
+        "cwd": "/work",
+        "conversationId": "conv-agy",
+        "toolCall": {
+            "id": "toolu_02",
+            "name": "run_command",
+            "args": {"CommandLine": "nix develop --command op item list --format json"}
+        }
+    });
+    assert_eq!(run_bin(&agy_allow, dir.path(), &[]), "");
+
+    // Native Antigravity file tool payload -> blocks .env write
+    let agy_dotenv = json!({
+        "hookEventName": "PreToolUse",
+        "cwd": "/work",
+        "toolCall": {
+            "id": "toolu_03",
+            "name": "write_file",
+            "args": {"Path": "/work/.env"}
+        }
+    });
+    let agy_dotenv_out = run_bin(&agy_dotenv, dir.path(), &[]);
+    let agy_dotenv_resp: Value = serde_json::from_str(agy_dotenv_out.trim()).unwrap();
+    assert_eq!(agy_dotenv_resp["decision"], "deny");
+    assert!(agy_dotenv_resp["reason"]
+        .as_str()
+        .unwrap()
+        .contains("secretspec run"));
+}
+
+#[test]
+fn rules_cli_env_and_repo_norma_overrides_and_fail_closed() {
+    let dir = tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    fs::create_dir_all(repo.join(".norma/stages/pre-tool")).unwrap();
+
+    let fixtures_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let custom_rules = fixtures_dir.join("custom_rules.yaml");
+    let bad_rules = fixtures_dir.join("invalid_regex_parser.yaml");
+
+    let tf_payload = json!({
+        "hookEventName": "PreToolUse",
+        "cwd": repo.to_string_lossy(),
+        "toolCall": {
+            "name": "run_command",
+            "args": {"CommandLine": "terraform destroy -auto-approve"}
+        }
+    });
+
+    // 1. `--rules <path>` runs even without shell-hygiene skill installed.
+    let cli_out = run_bin_args(
+        &["--rules", custom_rules.to_str().unwrap()],
+        &tf_payload,
+        dir.path(),
+        &[],
+    );
+    let cli_resp: Value = serde_json::from_str(cli_out.trim()).unwrap();
+    assert_eq!(cli_resp["decision"], "deny");
+    assert!(cli_resp["reason"]
+        .as_str()
+        .unwrap()
+        .contains("custom.guard.terraform-destroy"));
+
+    // 2. `COMMAND_GUARD_RULES` env var works identically.
+    let env_out = run_bin(
+        &tf_payload,
+        dir.path(),
+        &[("COMMAND_GUARD_RULES", custom_rules.to_str().unwrap())],
+    );
+    let env_resp: Value = serde_json::from_str(env_out.trim()).unwrap();
+    assert_eq!(env_resp["decision"], "deny");
+
+    // 3. Invalid / regex rules file fails closed with deny.
+    let fail_closed_out = run_bin_args(
+        &["--rules", bad_rules.to_str().unwrap()],
+        &tf_payload,
+        dir.path(),
+        &[],
+    );
+    let fail_closed_resp: Value = serde_json::from_str(fail_closed_out.trim()).unwrap();
+    assert_eq!(fail_closed_resp["decision"], "deny");
+    assert!(fail_closed_resp["reason"]
+        .as_str()
+        .unwrap()
+        .contains("shell_ast"));
+
+    // 4. Repo-scoped `.norma/stages/pre-tool/command-guard.yaml` is discovered automatically.
+    fs::copy(
+        &custom_rules,
+        repo.join(".norma/stages/pre-tool/command-guard.yaml"),
+    )
+    .unwrap();
+    let repo_out = run_bin(&tf_payload, dir.path(), &[]);
+    let repo_resp: Value = serde_json::from_str(repo_out.trim()).unwrap();
+    assert_eq!(repo_resp["decision"], "deny");
+    assert!(repo_resp["reason"]
+        .as_str()
+        .unwrap()
+        .contains("custom.guard.terraform-destroy"));
+}
+
+#[test]
+fn antigravity_plugin_manifest_and_hooks_json_are_valid() {
+    let plugin_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugins/coding-agent-antigravity");
+    let manifest: Value =
+        serde_json::from_str(&fs::read_to_string(plugin_dir.join("plugin.json")).unwrap()).unwrap();
+    assert_eq!(manifest["name"], "coding-agent-skills");
+    assert_eq!(manifest["version"], "0.1.0");
+
+    let hooks: Value =
+        serde_json::from_str(&fs::read_to_string(plugin_dir.join("hooks.json")).unwrap()).unwrap();
+    assert!(hooks.get("hooks").is_none());
+    let pre_tool = hooks["coding-agent-skills"]["PreToolUse"]
+        .as_array()
+        .unwrap();
+    assert_eq!(pre_tool.len(), 1);
+    let matcher = pre_tool[0]["matcher"].as_str().unwrap();
+    for tool in ["run_command", "Bash", "write_file", "edit_file"] {
+        assert!(
+            matcher.split('|').any(|m| m == tool),
+            "antigravity matcher `{matcher}` missing `{tool}`"
+        );
+    }
+    assert_eq!(pre_tool[0]["hooks"][0]["command"], "command-guard");
 }
