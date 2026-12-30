@@ -1,6 +1,6 @@
 ---
 name: coding-agent-workflows
-description: Load when delegating subagents, routing remote vs local workloads, running headless/cmux sessions, running warm-REPL dev loops, shaping shell calls, or routing feedback; not for git or browsers.
+description: Load when delegating subagents, routing remote vs local workloads, running headless or multiplexer sessions, running warm-REPL dev loops, shaping shell calls, or routing feedback; not for git or browsers.
 ---
 
 # Coding-agent workflows
@@ -16,7 +16,7 @@ Load only the reference file for the task at hand, plus your harness guide when 
 | Subagent delegation               | [`references/subagent-delegation.md`](references/subagent-delegation.md)                             | Delegating tasks to subagents or forks, coordinating multi-agent runs, or writing briefs                          |
 | Remote and local workload routing | [`references/remote-and-local-workload-routing.md`](references/remote-and-local-workload-routing.md) | Choosing between `agy --remote-agent`, local `agy -p`/`agy acp`, macOS, SSH/Tailscale hosts, or Claude Code Cloud |
 | Headless sessions in checkouts    | [`references/headless-in-checkout.md`](references/headless-in-checkout.md)                           | Running unattended prompts in another repository's context or fanning out across many checkouts                   |
-| Interactive multiplexer sessions  | [`references/multiplexer-sessions.md`](references/multiplexer-sessions.md)                           | Launching, naming, or coordinating live sessions in `cmux`, `tmux`, or `rex` with `agentelegraph`                 |
+| Interactive multiplexer sessions  | `coding-agent-multiplexer-sessions` (skill)                                                          | Launching, naming, organizing, resuming, inspecting, or cleaning up live sessions in `rex`, `cmux`, or `tmux`     |
 | Scratchpad and tool-call hygiene  | [`references/scratchpad-and-tool-calls.md`](references/scratchpad-and-tool-calls.md)                 | Editing files, writing scratchpad data, or shaping readable prefix-matchable shell calls                          |
 | Existing libraries and tools      | [`references/existing-libraries-and-tools.md`](references/existing-libraries-and-tools.md)           | Before writing any non-trivial helper, tool, script, or solved logic (search existing code and upstream first)    |
 | Structured questions              | [`references/questions.md`](references/questions.md)                                                 | Asking the user for a decision, clarification, or confirmation                                                    |
@@ -68,6 +68,7 @@ If it isn't in your listing, tell the user which skill is missing and ask whethe
 
 - `agentelegraph`: register, discover, send, and receive durable peer messages across live interactive coding-agent sessions.
 - `coding-agent-browser-workflows`: browser selection, outbound browser drafting, and Chrome review queues.
+- `coding-agent-multiplexer-sessions`: launching, naming, reconciling, inspecting, and cleaning up interactive sessions across `rex`, `cmux`, and `tmux`.
 - `coding-agent-usage-line-report-eta`: running ETA reports for tasks longer than a minute.
 - `design-hygiene`: structural code-level DRY (single source of truth, data over control flow, shipped defaults, and preparatory refactoring).
 - `github-pull-requests`: pull request workflows and main-session background PR watchers.
