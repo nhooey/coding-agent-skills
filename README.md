@@ -45,7 +45,9 @@ Package outputs:
 - `agent-skill-nhooey-coding-agent-multiplexer-sessions`
 - `agent-skill-nhooey-coding-agent-orchestrating-multi-repo-plans`
 - `agent-skill-nhooey-coding-agent-workflows`
-- `hooks-plugin` — the hooks plugin, below
+- `command-guard` — compiled Rust `PreToolUse` dispatcher evaluating bundled and repo-scoped `command-guard.yaml` shell AST rules alongside built-in workflow guards
+- `hooks-plugin` — the Claude Code hooks plugin, below
+- `antigravity-plugin` — the native Antigravity `PreToolUse` plugin wired to `command-guard`
 
 ## Hooks plugin
 
@@ -111,8 +113,8 @@ skills/                  one directory per skill (SKILL.md and optional scripts/
 tests/                   skill tests, fixtures, hooks-plugin checks, and dev-script tests
 .agents/skills.yaml      project-scope skill family manifest
 scripts/                 `skills-dev mods` helper
-plugins/                 Claude Code plugins (`coding-agent-headless-runs` and `coding-agent-hooks`)
-nix/                     the hooks plugin's Nix builder
+plugins/                 Claude Code and Antigravity plugins (`coding-agent-headless-runs`, `coding-agent-hooks`, and `coding-agent-antigravity`)
+nix/                     Nix plugin builders (`hooks-plugin.nix` and `antigravity-plugin.nix`)
 dev/                     `flake-parts` dev partition (checks, devshell, treefmt)
 source.nix               the upstream owner, imported by the root flake
 flake.nix                builds skills and plugins; delegates dev outputs to `dev/`

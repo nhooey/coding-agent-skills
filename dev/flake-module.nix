@@ -31,6 +31,7 @@
           ../Cargo.toml
           ../Cargo.lock
           ../crates
+          ../plugins/coding-agent-antigravity
           ../plugins/coding-agent-hooks/hooks/hooks.json
           ../tests/fixtures/shell_words/cases.jsonl
         ];
@@ -87,6 +88,21 @@
         text = builtins.readFile ../tests/hooks-plugin/check-hooks-plugin.sh;
       };
 
+      checkAntigravityPlugin = pkgs.writeShellApplication {
+        name = "check-antigravity-plugin";
+        runtimeInputs = [
+          pkgs.bash
+          pkgs.coreutils
+          pkgs.jq
+        ];
+        text = builtins.readFile ../tests/hooks-plugin/check-antigravity-plugin.sh;
+      };
+
+      antigravityPluginDir = inputs.agent-plugins-nix.lib.mkAntigravityPluginDir pkgs {
+        name = "coding-agent-skills-antigravity-check";
+        plugins = [ self.packages.${system}.antigravity-plugin ];
+      };
+
       # One check per language, running `skill-tests <language>` on a
       # writable copy of the skills, the dev tools and their tests.
       testCheck =
@@ -117,6 +133,22 @@
         ${lib.getExe checkHooksPlugin} ${self.packages.${system}.hooks-plugin}
         touch $out
       '';
+
+      # The built Antigravity plugin's manifest, root hooks.json, symlink-free
+      # mkAntigravityPluginDir assembly, and end-to-end protojson PreToolUse checks.
+      checks.antigravity-plugin =
+        let
+          agy = self.packages.${system}.antigravity-plugin;
+        in
+        assert lib.assertMsg (
+          agy.antigravityPluginName == "coding-agent-skills"
+        ) "antigravity-plugin antigravityPluginName mismatch: ${agy.antigravityPluginName}";
+        assert lib.assertMsg (agy.version == "0.1.0") "antigravity-plugin version mismatch: ${agy.version}";
+        pkgs.runCommand "antigravity-plugin-check" { } ''
+          export HOME=$TMPDIR
+          ${lib.getExe checkAntigravityPlugin} ${agy} ${antigravityPluginDir}
+          touch $out
+        '';
 
       # Fast Crane checks (dev profile + doInstallCargoArtifacts = false on leaf checks).
       checks.rust-tests = craneLib.cargoTest (

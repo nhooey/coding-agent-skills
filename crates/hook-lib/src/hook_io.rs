@@ -44,9 +44,21 @@ pub enum ToolKind {
     Other,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EnvelopeFormat {
+    /// Claude Code / snake_case hook envelope (`hook_event_name`, `tool_name`, `tool_input`)
+    /// expecting `{"hookSpecificOutput": {...}}`.
+    ClaudeHook,
+    /// Native Antigravity protojson camelCase envelope (`hookEventName` / `toolCall: {name, args}`)
+    /// expecting strict protojson `{"decision": "deny", "reason": "..."}`.
+    AntigravityProto,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct HookEvent {
     pub harness: Harness,
+    pub envelope_format: EnvelopeFormat,
     pub event_name: String,
     pub tool_name: String,
     pub tool_kind: ToolKind,
@@ -83,38 +95,60 @@ fn first_str(map: &Map<String, JsonValue>, keys: &[&str]) -> (Option<String>, Op
     (None, None)
 }
 
-/// Normalize a raw hook JSON object from Claude Code or Antigravity.
-pub fn parse_event(raw: &JsonValue) -> Option<HookEvent> {
-    let obj = raw.as_object()?;
-    let (event_name_opt, _) = first_str(obj, &["hook_event_name", "event_name"]);
-    let (tool_name_opt, _) = first_str(obj, &["tool_name"]);
-    let tool_name = tool_name_opt.unwrap_or_default();
-
-    let tool_input = obj
-        .get("tool_input")
-        .and_then(JsonValue::as_object)
-        .cloned()
-        .unwrap_or_default();
-
-    let (command, command_key) = first_str(&tool_input, &["command", "CommandLine"]);
-    let (file_path, file_key) = first_str(&tool_input, &["file_path", "Path", "path"]);
-
-    let (harness, tool_kind) = match tool_name.as_str() {
-        "Bash" => (Harness::ClaudeCode, ToolKind::Bash),
-        "Write" => (Harness::ClaudeCode, ToolKind::Write),
-        "Edit" => (Harness::ClaudeCode, ToolKind::Edit),
-        "Read" => (Harness::ClaudeCode, ToolKind::Read),
+fn classify_tool(
+    tool_name: &str,
+    command_key: Option<&str>,
+    file_key: Option<&str>,
+    default_harness: Harness,
+) -> (Harness, ToolKind) {
+    match tool_name {
+        "Bash" => (
+            if default_harness == Harness::Antigravity {
+                Harness::Antigravity
+            } else {
+                Harness::ClaudeCode
+            },
+            ToolKind::Bash,
+        ),
+        "Write" => (
+            if default_harness == Harness::Antigravity {
+                Harness::Antigravity
+            } else {
+                Harness::ClaudeCode
+            },
+            ToolKind::Write,
+        ),
+        "Edit" => (
+            if default_harness == Harness::Antigravity {
+                Harness::Antigravity
+            } else {
+                Harness::ClaudeCode
+            },
+            ToolKind::Edit,
+        ),
+        "Read" => (
+            if default_harness == Harness::Antigravity {
+                Harness::Antigravity
+            } else {
+                Harness::ClaudeCode
+            },
+            ToolKind::Read,
+        ),
         "run_command" => (Harness::Antigravity, ToolKind::Bash),
-        "write_file" => (Harness::Antigravity, ToolKind::Write),
-        "edit_file" => (Harness::Antigravity, ToolKind::Edit),
-        "read_file" => (Harness::Antigravity, ToolKind::Read),
+        "write_file" | "write_to_file" => (Harness::Antigravity, ToolKind::Write),
+        "edit_file" | "replace_file_content" | "multi_replace_file_content" => {
+            (Harness::Antigravity, ToolKind::Edit)
+        }
+        "read_file" | "view_file" => (Harness::Antigravity, ToolKind::Read),
         _ => {
-            let inferred = if command_key.as_deref() == Some("CommandLine")
-                || file_key.as_deref() == Some("Path")
+            let inferred = if default_harness != Harness::Unknown {
+                default_harness
+            } else if matches!(command_key, Some("CommandLine"))
+                || matches!(file_key, Some("Path" | "TargetFile" | "AbsolutePath"))
             {
                 Harness::Antigravity
-            } else if command_key.as_deref() == Some("command")
-                || file_key.as_deref() == Some("file_path")
+            } else if matches!(command_key, Some("command"))
+                || matches!(file_key, Some("file_path"))
             {
                 Harness::ClaudeCode
             } else {
@@ -122,20 +156,114 @@ pub fn parse_event(raw: &JsonValue) -> Option<HookEvent> {
             };
             (inferred, ToolKind::Other)
         }
+    }
+}
+
+/// Normalize a raw hook JSON object from Claude Code or Antigravity.
+pub fn parse_event(raw: &JsonValue) -> Option<HookEvent> {
+    let obj = raw.as_object()?;
+    let tool_call = obj.get("toolCall").and_then(JsonValue::as_object);
+    let is_agy_proto = tool_call.is_some()
+        || (obj.contains_key("hookEventName")
+            && !obj.contains_key("hook_event_name")
+            && !obj.contains_key("tool_name"));
+
+    let envelope_format = if is_agy_proto {
+        EnvelopeFormat::AntigravityProto
+    } else {
+        EnvelopeFormat::ClaudeHook
     };
 
-    let (cwd_opt, _) = first_str(obj, &["cwd", "working_directory"]);
-    let (session_opt, _) = first_str(obj, &["session_id", "conversation_id"]);
+    let (event_name_opt, _) = if is_agy_proto {
+        first_str(obj, &["hookEventName", "hook_event_name", "event_name"])
+    } else {
+        first_str(obj, &["hook_event_name", "event_name", "hookEventName"])
+    };
+    let event_name = event_name_opt.unwrap_or_else(|| {
+        if tool_call.is_some() {
+            "PreToolUse".to_string()
+        } else {
+            String::new()
+        }
+    });
+
+    let tool_name = if let Some(tc) = tool_call {
+        first_str(tc, &["name"])
+            .0
+            .or_else(|| first_str(obj, &["tool_name"]).0)
+            .unwrap_or_default()
+    } else {
+        first_str(obj, &["tool_name"]).0.unwrap_or_default()
+    };
+
+    let tool_input = if let Some(tc) = tool_call {
+        tc.get("args")
+            .and_then(JsonValue::as_object)
+            .cloned()
+            .or_else(|| {
+                obj.get("tool_input")
+                    .and_then(JsonValue::as_object)
+                    .cloned()
+            })
+            .unwrap_or_default()
+    } else {
+        obj.get("tool_input")
+            .and_then(JsonValue::as_object)
+            .cloned()
+            .unwrap_or_default()
+    };
+
+    let (command, command_key) = if is_agy_proto {
+        first_str(&tool_input, &["CommandLine", "command"])
+    } else {
+        first_str(&tool_input, &["command", "CommandLine"])
+    };
+    let (file_path, file_key) = if is_agy_proto {
+        first_str(
+            &tool_input,
+            &["Path", "path", "TargetFile", "AbsolutePath", "file_path"],
+        )
+    } else {
+        first_str(
+            &tool_input,
+            &["file_path", "Path", "path", "TargetFile", "AbsolutePath"],
+        )
+    };
+
+    let default_harness = if is_agy_proto {
+        Harness::Antigravity
+    } else {
+        Harness::Unknown
+    };
+    let (harness, tool_kind) = classify_tool(
+        &tool_name,
+        command_key.as_deref(),
+        file_key.as_deref(),
+        default_harness,
+    );
+
+    let cwd = first_str(obj, &["cwd", "working_directory"])
+        .0
+        .or_else(|| {
+            obj.get("workspacePaths")
+                .and_then(JsonValue::as_array)
+                .and_then(|paths| paths.first())
+                .and_then(JsonValue::as_str)
+                .map(ToOwned::to_owned)
+        })
+        .unwrap_or_default();
+    let (session_opt, _) = first_str(obj, &["session_id", "conversation_id", "conversationId"]);
 
     Some(HookEvent {
         harness,
-        event_name: event_name_opt.unwrap_or_default(),
+        envelope_format,
+        event_name,
         tool_name,
         tool_kind,
         command,
         command_key,
         file_path,
-        cwd: cwd_opt.unwrap_or_default(),
+        cwd,
         session_id: session_opt.unwrap_or_default(),
         tool_input,
         raw: obj.clone(),
@@ -187,6 +315,28 @@ pub fn make_decision(
     };
 
     if norm_mode == Some("off") && updated_input.is_none() {
+        return None;
+    }
+
+    if event.envelope_format == EnvelopeFormat::AntigravityProto {
+        if norm_mode == Some("block") {
+            return Some(json!({
+                "decision": "deny",
+                "reason": message,
+            }));
+        }
+        if let Some(updated) = updated_input {
+            let mut out = Map::new();
+            out.insert(
+                "decision".to_string(),
+                JsonValue::String("allow".to_string()),
+            );
+            out.insert("overwrite".to_string(), JsonValue::Object(updated));
+            if norm_mode == Some("remind") && !message.is_empty() {
+                out.insert("reason".to_string(), JsonValue::String(message.to_string()));
+            }
+            return Some(JsonValue::Object(out));
+        }
         return None;
     }
 
@@ -375,8 +525,52 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(edit.harness, Harness::Antigravity);
+        assert_eq!(edit.envelope_format, EnvelopeFormat::ClaudeHook);
         assert_eq!(edit.tool_kind, ToolKind::Edit);
         assert_eq!(edit.file_path.as_deref(), Some("/work/repo/foo.rs"));
+
+        let proto = parse_event(&json!({
+            "hookEventName": "PreToolUse",
+            "cwd": "/work/repo",
+            "conversationId": "conv-proto-1",
+            "toolCall": {
+                "id": "toolu_01",
+                "name": "run_command",
+                "args": {"CommandLine": "op read op://vault/item/field"}
+            }
+        }))
+        .unwrap();
+        assert_eq!(proto.harness, Harness::Antigravity);
+        assert_eq!(proto.envelope_format, EnvelopeFormat::AntigravityProto);
+        assert_eq!(proto.event_name, "PreToolUse");
+        assert_eq!(proto.tool_kind, ToolKind::Bash);
+        assert_eq!(
+            proto.command.as_deref(),
+            Some("op read op://vault/item/field")
+        );
+        assert_eq!(proto.session_id, "conv-proto-1");
+        assert_eq!(
+            make_decision(&proto, "block", "blocked by policy", None),
+            Some(json!({
+                "decision": "deny",
+                "reason": "blocked by policy",
+            }))
+        );
+        assert_eq!(make_decision(&proto, "remind", "heads up", None), None);
+
+        let proto_file = parse_event(&json!({
+            "workspacePaths": ["/work/repo"],
+            "toolCall": {
+                "name": "write_to_file",
+                "args": {"TargetFile": "/work/repo/.env"}
+            }
+        }))
+        .unwrap();
+        assert_eq!(proto_file.envelope_format, EnvelopeFormat::AntigravityProto);
+        assert_eq!(proto_file.event_name, "PreToolUse");
+        assert_eq!(proto_file.tool_kind, ToolKind::Write);
+        assert_eq!(proto_file.cwd, "/work/repo");
+        assert_eq!(proto_file.file_path.as_deref(), Some("/work/repo/.env"));
     }
 
     #[test]

@@ -7,11 +7,17 @@
 //! 2. Tool call guard (`cd ... && git|git-marshal|plans|nix`)
 //! 3. Scratchpad guard (loose program files in temp dirs, inline/heredoc writes)
 //! 4. Scoped search paths, darwin `rm` -> `/usr/bin/trash`, and `.env` write guards
+//! 5. Declarative `norma`-composed `command-guard.yaml` shell AST rules (bundled
+//!    `shell-hygiene` + `shell-hygiene-secrets` defaults, repo `.norma/` rules, or
+//!    explicit `--rules <path>` / `COMMAND_GUARD_RULES` override)
 
 mod scoped_search;
 mod small_guards;
+mod yaml_rules;
 
+use std::borrow::Cow;
 use std::env;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -31,6 +37,10 @@ use crate::scoped_search::{check_scoped_search, default_canonicalize, ScopedSear
 use crate::small_guards::{
     check_s6a_rm_trash, check_s6b_file_event, check_s6b_shell, RmGuardConfig, MACOS_SKILL,
     SHELL_HYGIENE_SKILL,
+};
+use crate::yaml_rules::{
+    bundled_config, evaluate_config, merge_configs, parse_config, CommandGuardConfig,
+    REPO_RULES_REL_PATH,
 };
 
 const WORKFLOWS_SKILL: &str = "coding-agent-workflows";
@@ -95,8 +105,8 @@ const INLINE_INTERPRETERS: &[&str] = &["python", "python3", "node", "ruby", "per
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CheckResult {
-    check: &'static str,
-    skill: &'static str,
+    check: Cow<'static, str>,
+    skill: Cow<'static, str>,
     mode: &'static str,
     message: String,
 }
@@ -113,6 +123,9 @@ struct DispatchContext<'a> {
     scoped_search_allow: Vec<String>,
     s6a_mode: &'static str,
     s6b_mode: &'static str,
+    yaml_rules: Option<&'a CommandGuardConfig>,
+    yaml_rules_mode: Option<&'static str>,
+    yaml_rules_error: Option<String>,
     tmpdir: Option<String>,
     home: String,
     has_marker: &'a dyn Fn(&str) -> bool,
@@ -193,8 +206,8 @@ fn check_unattended(parsed: &ParsedShell, unattended: bool) -> Option<CheckResul
             None,
         );
         return Some(CheckResult {
-            check: "unattended-commit-only-guard",
-            skill: WORKFLOWS_SKILL,
+            check: Cow::Borrowed("unattended-commit-only-guard"),
+            skill: Cow::Borrowed(WORKFLOWS_SKILL),
             mode: "block",
             message,
         });
@@ -225,8 +238,8 @@ fn check_tool_call_cd_chain(parsed: &ParsedShell, mode: &'static str) -> Option<
                 None,
             );
             return Some(CheckResult {
-                check: "tool-call-guard",
-                skill: WORKFLOWS_SKILL,
+                check: Cow::Borrowed("tool-call-guard"),
+                skill: Cow::Borrowed(WORKFLOWS_SKILL),
                 mode,
                 message,
             });
@@ -433,8 +446,8 @@ fn check_scratchpad(parsed: &ParsedShell, ctx: &DispatchContext<'_>) -> Option<C
         for redir in &cmd.redirections {
             if is_write_redirect(&redir.op) && is_temp_program(&redir.target, ctx, true) {
                 return Some(CheckResult {
-                    check: "scratchpad-guard",
-                    skill: SCRATCHPAD_SKILL,
+                    check: Cow::Borrowed("scratchpad-guard"),
+                    skill: Cow::Borrowed(SCRATCHPAD_SKILL),
                     mode,
                     message: format_message(
                         "Scratchpad guard",
@@ -455,8 +468,8 @@ fn check_scratchpad(parsed: &ParsedShell, ctx: &DispatchContext<'_>) -> Option<C
             for arg in cmd.words.iter().skip(1) {
                 if !arg.starts_with('-') && is_temp_program(arg, ctx, true) {
                     return Some(CheckResult {
-                        check: "scratchpad-guard",
-                        skill: SCRATCHPAD_SKILL,
+                        check: Cow::Borrowed("scratchpad-guard"),
+                        skill: Cow::Borrowed(SCRATCHPAD_SKILL),
                         mode,
                         message: format_message(
                             "Scratchpad guard",
@@ -477,8 +490,8 @@ fn check_scratchpad(parsed: &ParsedShell, ctx: &DispatchContext<'_>) -> Option<C
             if let Some(target) = cmd.words.get(1) {
                 if is_temp_program(target, ctx, false) {
                     return Some(CheckResult {
-                        check: "scratchpad-guard",
-                        skill: SCRATCHPAD_SKILL,
+                        check: Cow::Borrowed("scratchpad-guard"),
+                        skill: Cow::Borrowed(SCRATCHPAD_SKILL),
                         mode,
                         message: format_message(
                             "Scratchpad guard",
@@ -497,8 +510,8 @@ fn check_scratchpad(parsed: &ParsedShell, ctx: &DispatchContext<'_>) -> Option<C
             for target in chmod_exec_targets(&cmd.words) {
                 if is_temp_program(target, ctx, true) {
                     return Some(CheckResult {
-                        check: "scratchpad-guard",
-                        skill: SCRATCHPAD_SKILL,
+                        check: Cow::Borrowed("scratchpad-guard"),
+                        skill: Cow::Borrowed(SCRATCHPAD_SKILL),
                         mode,
                         message: format_message(
                             "Scratchpad guard",
@@ -517,8 +530,8 @@ fn check_scratchpad(parsed: &ParsedShell, ctx: &DispatchContext<'_>) -> Option<C
             if let Some(script) = script_arg(cmd) {
                 if is_temp_program(script, ctx, true) {
                     return Some(CheckResult {
-                        check: "scratchpad-guard",
-                        skill: SCRATCHPAD_SKILL,
+                        check: Cow::Borrowed("scratchpad-guard"),
+                        skill: Cow::Borrowed(SCRATCHPAD_SKILL),
                         mode,
                         message: format_message(
                             "Scratchpad guard",
@@ -537,8 +550,8 @@ fn check_scratchpad(parsed: &ParsedShell, ctx: &DispatchContext<'_>) -> Option<C
             if let Some(code) = inline_code_arg(cmd) {
                 if write_re.is_match(code) {
                     return Some(CheckResult {
-                        check: "scratchpad-guard",
-                        skill: SCRATCHPAD_SKILL,
+                        check: Cow::Borrowed("scratchpad-guard"),
+                        skill: Cow::Borrowed(SCRATCHPAD_SKILL),
                         mode,
                         message: format_message(
                             "Scratchpad guard",
@@ -558,8 +571,8 @@ fn check_scratchpad(parsed: &ParsedShell, ctx: &DispatchContext<'_>) -> Option<C
                 .any(|r| r.op.ends_with("<<") || r.op.ends_with("<<-"));
             if has_heredoc && parsed.heredocs.iter().any(|hd| write_re.is_match(&hd.body)) {
                 return Some(CheckResult {
-                    check: "scratchpad-guard",
-                    skill: SCRATCHPAD_SKILL,
+                    check: Cow::Borrowed("scratchpad-guard"),
+                    skill: Cow::Borrowed(SCRATCHPAD_SKILL),
                     mode,
                     message: format_message(
                         "Scratchpad guard",
@@ -585,8 +598,8 @@ fn check_scratchpad(parsed: &ParsedShell, ctx: &DispatchContext<'_>) -> Option<C
                     && temp_root_for(&redir.target, ctx.tmpdir.as_deref()).is_none()
                 {
                     return Some(CheckResult {
-                        check: "scratchpad-guard",
-                        skill: SCRATCHPAD_SKILL,
+                        check: Cow::Borrowed("scratchpad-guard"),
+                        skill: Cow::Borrowed(SCRATCHPAD_SKILL),
                         mode,
                         message: format_message(
                             "Scratchpad guard",
@@ -619,8 +632,8 @@ fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
         if let Some(finding) = check_s6b_file_event(event, ctx.shell_hygiene_enabled, ctx.s6b_mode)
         {
             let cr = CheckResult {
-                check: finding.check,
-                skill: finding.skill,
+                check: Cow::Borrowed(finding.check),
+                skill: Cow::Borrowed(finding.skill),
                 mode: finding.mode,
                 message: finding.message,
             };
@@ -660,8 +673,8 @@ fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
         git_symlink_targets: ctx.git_symlink_targets,
     };
     let scoped_finding = check_scoped_search(&parsed, &scoped_cfg).map(|f| CheckResult {
-        check: "scoped-search-paths",
-        skill: scoped_search::SKILL,
+        check: Cow::Borrowed("scoped-search-paths"),
+        skill: Cow::Borrowed(scoped_search::SKILL),
         mode: f.mode,
         message: f.message,
     });
@@ -675,21 +688,51 @@ fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
         git_toplevel: ctx.git_toplevel,
     };
     let s6a_finding = check_s6a_rm_trash(&parsed, &rm_cfg).map(|f| CheckResult {
-        check: f.check,
-        skill: f.skill,
+        check: Cow::Borrowed(f.check),
+        skill: Cow::Borrowed(f.skill),
         mode: f.mode,
         message: f.message,
     });
 
     let s6b_finding =
         check_s6b_shell(&parsed, ctx.shell_hygiene_enabled, ctx.s6b_mode).map(|f| CheckResult {
-            check: f.check,
-            skill: f.skill,
+            check: Cow::Borrowed(f.check),
+            skill: Cow::Borrowed(f.skill),
             mode: f.mode,
             message: f.message,
         });
 
-    let findings: Vec<CheckResult> = [
+    let yaml_error_finding = ctx.yaml_rules_error.as_deref().map(|err| CheckResult {
+        check: Cow::Borrowed("command-guard-config"),
+        skill: Cow::Borrowed(SHELL_HYGIENE_SKILL),
+        mode: "block",
+        message: format_message(
+            "Command guard",
+            SHELL_HYGIENE_SKILL,
+            &format!("invalid `command-guard.yaml` configuration ({err})"),
+            "command-guard fails closed on malformed or regex-based rule files",
+            "Fix `command-guard.yaml` to declare `parser: \"shell_ast\"` with valid structured match rules",
+            "block",
+            None,
+        ),
+    });
+
+    let yaml_findings: Vec<CheckResult> = ctx
+        .yaml_rules
+        .map(|cfg| {
+            evaluate_config(&parsed, cfg, ctx.yaml_rules_mode)
+                .into_iter()
+                .map(|f| CheckResult {
+                    check: Cow::Owned(f.rule_id),
+                    skill: Cow::Owned(f.skill),
+                    mode: f.mode,
+                    message: f.message,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut findings: Vec<CheckResult> = [
         check_unattended(&parsed, ctx.unattended),
         if ctx.workflows_enabled {
             check_tool_call_cd_chain(&parsed, ctx.tool_call_mode)
@@ -704,10 +747,12 @@ fn dispatch(event: &HookEvent, ctx: &DispatchContext<'_>) -> DispatchOutcome {
         scoped_finding,
         s6a_finding,
         s6b_finding,
+        yaml_error_finding,
     ]
     .into_iter()
     .flatten()
     .collect();
+    findings.extend(yaml_findings);
 
     let blocks: Vec<&CheckResult> = findings.iter().filter(|f| f.mode == "block").collect();
     if !blocks.is_empty() {
@@ -827,7 +872,82 @@ fn parse_allow_list(raw: Option<String>) -> Vec<String> {
     .unwrap_or_default()
 }
 
+fn parse_rules_cli_arg<I>(args: I) -> Option<PathBuf>
+where
+    I: IntoIterator<Item = String>,
+{
+    let mut iter = args.into_iter().skip(1);
+    while let Some(arg) = iter.next() {
+        if arg == "--rules" {
+            return iter.next().filter(|s| !s.is_empty()).map(PathBuf::from);
+        }
+        if let Some(rest) = arg.strip_prefix("--rules=") {
+            if !rest.is_empty() {
+                return Some(PathBuf::from(rest));
+            }
+        }
+    }
+    None
+}
+
+fn load_rules_file(path: &Path) -> Result<CommandGuardConfig, String> {
+    let raw = fs::read_to_string(path)
+        .map_err(|e| format!("unable to read `{}`: {e}", path.display()))?;
+    parse_config(&raw).map_err(|e| format!("`{}`: {e}", path.display()))
+}
+
+fn resolve_yaml_rules(
+    explicit_path: Option<&Path>,
+    project_dir: Option<&Path>,
+    shell_hygiene_enabled: bool,
+    command_guard_mode: &'static str,
+) -> (
+    Option<CommandGuardConfig>,
+    Option<&'static str>,
+    Option<String>,
+) {
+    if let Some(path) = explicit_path {
+        return match load_rules_file(path) {
+            Ok(cfg) => (Some(cfg), None, None),
+            Err(err) => (None, None, Some(err)),
+        };
+    }
+
+    let repo_rules_path = project_dir
+        .map(|dir| dir.join(REPO_RULES_REL_PATH))
+        .filter(|path| path.is_file());
+
+    let bundled = if shell_hygiene_enabled && command_guard_mode != "off" {
+        Some(bundled_config())
+    } else {
+        None
+    };
+
+    match (bundled, repo_rules_path) {
+        (Some(base), Some(repo_path)) => match load_rules_file(&repo_path) {
+            Ok(overlay) => (
+                Some(merge_configs(&base, &overlay)),
+                Some(command_guard_mode),
+                None,
+            ),
+            Err(err) => (Some(base), Some(command_guard_mode), Some(err)),
+        },
+        (Some(base), None) => (Some(base), Some(command_guard_mode), None),
+        (None, Some(repo_path)) => match load_rules_file(&repo_path) {
+            Ok(cfg) => (Some(cfg), None, None),
+            Err(err) => (None, None, Some(err)),
+        },
+        (None, None) => (None, None, None),
+    }
+}
+
 fn main() {
+    let cli_rules_path = parse_rules_cli_arg(env::args());
+    let env_rules_path = env::var_os("COMMAND_GUARD_RULES")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    let explicit_rules_path = cli_rules_path.or(env_rules_path);
+
     let Some(event) = read_event_stdin() else {
         return;
     };
@@ -850,8 +970,17 @@ fn main() {
         skip_gate || has_any_skill(&roots, &[WORKFLOWS_SKILL, SCRATCHPAD_SKILL]);
     let shell_hygiene_enabled = skip_gate || has_any_skill(&roots, &[SHELL_HYGIENE_SKILL]);
     let macos_enabled = skip_gate || has_any_skill(&roots, &[MACOS_SKILL]);
+    let has_repo_rules = project_dir
+        .as_deref()
+        .is_some_and(|dir| dir.join(REPO_RULES_REL_PATH).is_file());
 
-    if !unattended && !workflows_enabled && !shell_hygiene_enabled && !macos_enabled {
+    if !unattended
+        && !workflows_enabled
+        && !shell_hygiene_enabled
+        && !macos_enabled
+        && explicit_rules_path.is_none()
+        && !has_repo_rules
+    {
         return;
     }
 
@@ -862,6 +991,14 @@ fn main() {
         skill_dir: None,
         managed: None,
     };
+
+    let command_guard_mode = get_mode(SHELL_HYGIENE_SKILL, "Command guard", &prefs_opts, "block");
+    let (yaml_rules_owned, yaml_rules_mode, yaml_rules_error) = resolve_yaml_rules(
+        explicit_rules_path.as_deref(),
+        project_dir.as_deref(),
+        shell_hygiene_enabled,
+        command_guard_mode,
+    );
 
     let ctx = DispatchContext {
         unattended,
@@ -890,6 +1027,9 @@ fn main() {
             &prefs_opts,
             "block",
         ),
+        yaml_rules: yaml_rules_owned.as_ref(),
+        yaml_rules_mode,
+        yaml_rules_error,
         tmpdir: env::var("TMPDIR").ok().filter(|v| !v.is_empty()),
         home: home.to_string_lossy().into_owned(),
         has_marker: &has_project_marker_fs,
@@ -902,8 +1042,8 @@ fn main() {
     for finding in &outcome.findings {
         let entry = build_log_entry(
             &event,
-            finding.check,
-            finding.skill,
+            finding.check.as_ref(),
+            finding.skill.as_ref(),
             finding.mode,
             finding.mode,
             &finding.message,
@@ -971,6 +1111,9 @@ mod tests {
             scoped_search_allow: Vec::new(),
             s6a_mode: "remind",
             s6b_mode: "block",
+            yaml_rules: None,
+            yaml_rules_mode: None,
+            yaml_rules_error: None,
             tmpdir: None,
             home: "/home/user".to_string(),
             has_marker,
@@ -1370,6 +1513,172 @@ mod tests {
                     }
                 }
                 other => panic!("unexpected expect_decision `{other}`"),
+            }
+        }
+    }
+
+    #[derive(serde::Deserialize)]
+    struct YamlFixtureCase {
+        id: String,
+        command: String,
+        expect: String,
+        rule_id: Option<String>,
+    }
+
+    #[test]
+    fn bundled_yaml_rules_fixture_parity_claude_and_antigravity() {
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yaml_rules_cases.jsonl");
+        let content = std::fs::read_to_string(&fixture).unwrap();
+        let cases: Vec<YamlFixtureCase> = content
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert!(!cases.is_empty());
+
+        let bundled = bundled_config();
+        let covered_rules: std::collections::BTreeSet<&str> = cases
+            .iter()
+            .filter(|c| c.expect == "blocked")
+            .filter_map(|c| c.rule_id.as_deref())
+            .collect();
+        for rule in &bundled.rules {
+            assert!(
+                covered_rules.contains(rule.rule_id.as_str()),
+                "bundled rule `{}` has no blocked fixture in yaml_rules_cases.jsonl",
+                rule.rule_id
+            );
+        }
+
+        let no_marker = |_: &str| false;
+        let mut ctx = default_ctx(&no_marker);
+        ctx.workflows_enabled = false;
+        ctx.macos_enabled = false;
+        ctx.scoped_search_mode = "off";
+        ctx.s6b_mode = "off";
+        ctx.yaml_rules = Some(&bundled);
+        ctx.yaml_rules_mode = Some("block");
+
+        for case in &cases {
+            let claude_event = parse_event(&json!({
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": case.command},
+                "cwd": "/work",
+                "session_id": "sess-1"
+            }))
+            .unwrap();
+
+            let agy_proto_event = parse_event(&json!({
+                "hookEventName": "PreToolUse",
+                "cwd": "/work",
+                "conversationId": "conv-1",
+                "toolCall": {
+                    "id": "toolu_01",
+                    "name": "run_command",
+                    "args": {"CommandLine": case.command}
+                }
+            }))
+            .unwrap();
+
+            let agy_legacy_event = parse_event(&json!({
+                "hook_event_name": "PreToolUse",
+                "tool_name": "run_command",
+                "tool_input": {"CommandLine": case.command},
+                "working_directory": "/work",
+                "conversation_id": "conv-1"
+            }))
+            .unwrap();
+
+            let claude_out = dispatch(&claude_event, &ctx);
+            let agy_proto_out = dispatch(&agy_proto_event, &ctx);
+            let agy_legacy_out = dispatch(&agy_legacy_event, &ctx);
+
+            match case.expect.as_str() {
+                "allowed" => {
+                    assert!(
+                        claude_out.response.is_none(),
+                        "case `{}` (Claude) expected allow, got {:?}",
+                        case.id,
+                        claude_out.response
+                    );
+                    assert!(
+                        agy_proto_out.response.is_none(),
+                        "case `{}` (Antigravity proto) expected allow, got {:?}",
+                        case.id,
+                        agy_proto_out.response
+                    );
+                    assert!(
+                        agy_legacy_out.response.is_none(),
+                        "case `{}` (Antigravity legacy) expected allow, got {:?}",
+                        case.id,
+                        agy_legacy_out.response
+                    );
+                }
+                "blocked" => {
+                    let expected_rule = case
+                        .rule_id
+                        .as_deref()
+                        .unwrap_or_else(|| panic!("case `{}` missing rule_id", case.id));
+
+                    let claude_resp = claude_out
+                        .response
+                        .unwrap_or_else(|| panic!("case `{}` (Claude) expected deny", case.id));
+                    assert_eq!(
+                        claude_resp["hookSpecificOutput"]["permissionDecision"], "deny",
+                        "case `{}` (Claude)",
+                        case.id
+                    );
+                    assert!(
+                        claude_resp["hookSpecificOutput"]["permissionDecisionReason"]
+                            .as_str()
+                            .unwrap()
+                            .contains(expected_rule),
+                        "case `{}` (Claude) reason missing `{expected_rule}`: {claude_resp}",
+                        case.id
+                    );
+
+                    let proto_resp = agy_proto_out.response.unwrap_or_else(|| {
+                        panic!("case `{}` (Antigravity proto) expected deny", case.id)
+                    });
+                    assert_eq!(
+                        proto_resp["decision"], "deny",
+                        "case `{}` (Antigravity proto)",
+                        case.id
+                    );
+                    assert!(
+                        proto_resp.get("hookSpecificOutput").is_none(),
+                        "case `{}` (Antigravity proto) must emit strict protojson",
+                        case.id
+                    );
+                    assert!(
+                        proto_resp["reason"]
+                            .as_str()
+                            .unwrap()
+                            .contains(expected_rule),
+                        "case `{}` (Antigravity proto) reason missing `{expected_rule}`: {proto_resp}",
+                        case.id
+                    );
+
+                    let legacy_resp = agy_legacy_out.response.unwrap_or_else(|| {
+                        panic!("case `{}` (Antigravity legacy) expected deny", case.id)
+                    });
+                    assert_eq!(
+                        legacy_resp["hookSpecificOutput"]["permissionDecision"], "deny",
+                        "case `{}` (Antigravity legacy)",
+                        case.id
+                    );
+                    assert!(
+                        legacy_resp["hookSpecificOutput"]["permissionDecisionReason"]
+                            .as_str()
+                            .unwrap()
+                            .contains(expected_rule),
+                        "case `{}` (Antigravity legacy) reason missing `{expected_rule}`: {legacy_resp}",
+                        case.id
+                    );
+                }
+                other => panic!("unexpected expect `{other}` in case `{}`", case.id),
             }
         }
     }

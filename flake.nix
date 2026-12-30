@@ -97,6 +97,7 @@
               ./Cargo.toml
               ./Cargo.lock
               ./crates
+              ./plugins/coding-agent-antigravity
               ./plugins/coding-agent-hooks/hooks/hooks.json
               ./tests/fixtures/shell_words/cases.jsonl
             ];
@@ -128,6 +129,11 @@
           # running it from plugins/coding-agent-hooks/hooks/hooks.json.
           packages = base.packages.${system} // {
             command-guard = commandGuardPkg;
+            antigravity-plugin = import ./nix/antigravity-plugin.nix {
+              inherit pkgs commandGuardPkg;
+              inherit (inputs.agent-plugins-nix.lib) mkAntigravityPlugin;
+              src = ./plugins/coding-agent-antigravity;
+            };
             hooks-plugin = import ./nix/hooks-plugin.nix {
               inherit pkgs scriptInputs;
               inherit (inputs.agent-plugins-nix.lib) mkClaudePlugin;
