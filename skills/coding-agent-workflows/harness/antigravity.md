@@ -5,6 +5,21 @@
 Use `ask_question` for multi-choice clarifications and decisions (placing the recommended option first with `(Recommended)`).
 Use plain text only for trivial yes/no confirmations when `ask_question` is unnecessary.
 
+## Subagent model and effort mapping
+
+Antigravity's `invoke_subagent` tool defaults `Model` to `inherit` unless user preferences (`~/.agents/skills/coding-agent-workflows.preferences.md`) or task prose authorize explicit per-task model and effort selection.
+When explicit selection is authorized, map the four tiers in [`../references/subagent-delegation.md`](../references/subagent-delegation.md#model-and-effort-tiers) to these `invoke_subagent` `Model` values:
+
+| Tier (`subagent-delegation.md`) | `invoke_subagent` `Model` values                                                                                            |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Smallest (`low`)                | `Gemini Hydrogen (Low)` or `Gemini Helium (Low)`                                                                            |
+| Mid tier (`low`–`medium`)       | `Gemini Helium (Medium)` or `Gemini Neon (Medium)`                                                                          |
+| Strongest coding (`high`)       | `Gemini Helium (High)` for fast parallel or bulk execution; `Gemini Neon (High)` or `Orchestrator (Neon)` for complex edits |
+| Strongest planning (`xhigh`)    | `Gemini Carbon (High)`, `Gemini Neon (XHigh)`, or `Orchestrator (Carbon)`                                                   |
+
+For Antigravity's Orchestrator `{Planner, Executor}` pairing, default to a `Gemini Neon (High)` planner with a `Gemini Helium (High)` executor for everyday implementation waves, and escalate the planner to `Gemini Carbon (High)` or `Gemini Neon (XHigh)` for hard architectural, Nix, or compiler work.
+Avoid setting both roles to the identical model and effort.
+
 ## Sandbox execution
 
 Run terminal commands sandboxed (`BypassSandbox: false`) first.

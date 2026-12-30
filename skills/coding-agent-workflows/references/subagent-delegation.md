@@ -25,6 +25,7 @@ Pick the session's model in each tier, or override per task kind in preferences.
 | Planning, large-job coordination, review, design, or unexplained bug investigation | Strongest planning model available | `xhigh`        |
 
 Use the mid tier as the floor for multi-step work, including reviewers.
+Load your active harness guide (for example [`../harness/antigravity.md`](../harness/antigravity.md#subagent-model-and-effort-mapping)) for harness-specific model values and selection defaults.
 
 ## One coordinator per multi-agent effort
 

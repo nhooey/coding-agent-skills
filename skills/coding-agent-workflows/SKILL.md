@@ -34,7 +34,7 @@ Load only the guide for the active harness when a task uses runtime-specific fla
 | Harness         | Guide                                              | Covers                                                                                            |
 | --------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Claude Code     | [`harness/claude-code.md`](harness/claude-code.md) | `AskUserQuestion`, `!cat` preferences, `claude --print`, `run_headless.py`, hooks                 |
-| Antigravity CLI | [`harness/antigravity.md`](harness/antigravity.md) | `agy --print`, race-free `agy --resume`, `tmux` remote-agent setup, `ask_question`, sandbox rules |
+| Antigravity CLI | [`harness/antigravity.md`](harness/antigravity.md) | `agy --print`, race-free `agy --resume`, `invoke_subagent` models, `tmux` remote-agent setup, `ask_question`, sandbox rules |
 | Codex CLI       | [`harness/codex.md`](harness/codex.md)             | `codex exec`, interactive `codex` naming, `agentelegraph` waiting                                 |
 | OpenCode        | [`harness/opencode.md`](harness/opencode.md)       | `opencode run`, interactive `opencode` naming, `agentelegraph` waiting                            |
 
