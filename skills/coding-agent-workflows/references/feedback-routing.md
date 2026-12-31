@@ -33,7 +33,7 @@ Take the first row whose condition holds:
 
 ## Proposed plan nodes and skill edits
 
-- **Plan nodes (`software-design-declarative-plan-graph`):** write to `agents/plans/open/<id>.md` in the owning repo with `state: proposed`, `kind: implementation`, `part-of` (when applicable), `touches`, an end-state title, and a body containing the rule, routing step, change, and a runnable Check section.
+- **Plan nodes (`software-design-declarative-plan-graph`):** write `<plan-root>/<Plan name>/<Node title>.md` in the owning repo (using its configured `Plan root:`, default `plans/`, such as `plans/Follow-on cleanups/<Node title>.md`) with closed frontmatter (`state: proposed`, `touches:`, optional `needs:`), `# <End-state title>`, `## Observed state`, and `## Desired state` + `### Check` verifying the rule.
 - **Skill selection (step 9):** prefer a direct match, then an adjacent match (narrower wins); with no match, write a memory with `candidate-for-future-skill: <topic>`.
 - **Skill vs preferences:** rules right for any user edit the skill; personal or project defaults go in `~/.agents/skills/<skill>.preferences.md` (via machine config) or `<project>/.agents/skills/<skill>.preferences.md` (committed in the project).
 - **Never edit silently:** show the layer, step, real section heading, and concrete draft sentences (timeless voice, no incident history) and ask via [`questions.md`](questions.md).

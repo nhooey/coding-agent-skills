@@ -71,7 +71,7 @@ For `<skill-name>`, under "<section heading>":
 
     <draft text, 1–3 sentences, in the skill's voice>
 
-For <repository>, a proposed plan node agents/plans/open/<id>.md:
+For <repository>, a proposed plan node <plan-root>/<Plan name>/<Node title>.md:
 
-    <title, and the body's rule, change and check in a few lines>
+    <state: proposed + touches frontmatter, # Title, ## Observed state, and ## Desired state + ### Check>
 ```
