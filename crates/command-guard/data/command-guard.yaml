@@ -191,7 +191,7 @@ rules:
         - "oauth_token"
         - "read"
         - "token"
-    message: "Runs a secret-printing `op`, `gh`, or `security` command through `nix run`; read local secrets through SecretSpec instead."
+    message: "Runs a secret-printing `op`, `gh`, or `security` command through `nix run`; route HTTP/API tokens through Credentinel or read local secrets through SecretSpec."
   - rule_id: "shell-hygiene.guard.nix-store-gc"
     action: "deny"
     mode: "error"
