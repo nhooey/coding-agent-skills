@@ -21,8 +21,9 @@ import pathlib
 import signal
 import subprocess
 import sys
+import tempfile
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Union
 
@@ -33,6 +34,9 @@ TIMEOUT_EXIT_KILL = 137
 TIMEOUT_EXIT_CODES = frozenset({TIMEOUT_EXIT_TERM, TIMEOUT_EXIT_KILL, -signal.SIGKILL})
 DEFAULT_STEP_TIMEOUT_SECONDS = 30.0
 DEFAULT_TIMEOUT_KILL_AFTER_SECONDS = 30.0
+AGENT_RUNS_SUBDIR = "agent-runs"
+SIDECAR_TOOL_NAME = "wave-supervisor"
+LIVE_RUN_STATES = frozenset({"running", "waiting"})
 
 
 GIB = float(1024 ** 3)
@@ -145,6 +149,20 @@ class StepResult:
     actions: tuple[Action, ...]
     escalation: Escalation | None
     next_state: SupervisorState
+
+
+@dataclass(frozen=True)
+class ProgressSidecarPayload:
+    run_id: str
+    tool: str
+    repo: str
+    step: str
+    pid: int
+    started_at: str
+    deadline_at: str | None
+    completed: int
+    total: int
+    status: str = "running"
 
 
 # ---- pure parsing
@@ -797,6 +815,142 @@ def subprocess_action_result(
     return {**base, "ok": False, "status": "failed", "returncode": returncode, "timed_out": False, **extra}
 
 
+# ---- pure progress sidecar core
+
+
+def format_rfc3339_utc(epoch_seconds: float) -> str:
+    """Format an epoch timestamp as RFC 3339 UTC."""
+    dt = datetime.datetime.fromtimestamp(epoch_seconds, tz=datetime.timezone.utc)
+    rendered = (
+        dt.isoformat(timespec="seconds")
+        if dt.microsecond == 0
+        else dt.isoformat(timespec="milliseconds")
+    )
+    return rendered.replace("+00:00", "Z")
+
+
+def sanitize_run_id(raw: str) -> str:
+    """Sanitize a run identifier into a safe non-hidden filename stem `[A-Za-z0-9._-]`."""
+    mapped = "".join(ch if (ch.isascii() and (ch.isalnum() or ch in "._-")) else "-" for ch in raw)
+    trimmed = mapped.lstrip(".")
+    return trimmed if trimmed else "run"
+
+
+def make_sidecar_run_id(pid: int) -> str:
+    return f"{SIDECAR_TOOL_NAME}-{pid}"
+
+
+def resolve_agent_runs_dir(env: Mapping[str, str]) -> pathlib.Path | None:
+    """Resolve `${XDG_STATE_HOME:-$HOME/.local/state}/agent-runs` from an env mapping."""
+    xdg = (env.get("XDG_STATE_HOME") or "").strip()
+    if xdg:
+        return pathlib.Path(xdg) / AGENT_RUNS_SUBDIR
+    home = (env.get("HOME") or "").strip()
+    if home:
+        return pathlib.Path(home) / ".local" / "state" / AGENT_RUNS_SUBDIR
+    return None
+
+
+def sidecar_path(agent_runs_dir: pathlib.Path, run_id: str) -> pathlib.Path:
+    return agent_runs_dir / f"{sanitize_run_id(run_id)}.json"
+
+
+def _clean_sidecar_label(raw: str, fallback: str) -> str:
+    cleaned = " ".join(raw.split())
+    return cleaned if cleaned else fallback
+
+
+def sidecar_repo_label(runs: Sequence[RunRecord]) -> str:
+    """Derive a concise non-empty `repo` label from the supervised wave's runs."""
+    jobs = tuple(sorted({cleaned for run in runs for cleaned in (" ".join(run.job.split()),) if cleaned}))
+    if not jobs:
+        return SIDECAR_TOOL_NAME
+    if len(jobs) == 1:
+        return jobs[0]
+    return f"{jobs[0]} (+{len(jobs) - 1})"
+
+
+def sidecar_progress_counts(runs: Sequence[RunRecord]) -> tuple[int, int]:
+    """Return `(completed, total)` run counts across the supervised wave."""
+    completed = sum(1 for run in runs if run.state not in LIVE_RUN_STATES)
+    return completed, len(runs)
+
+
+def action_step_label(action: Action) -> str:
+    if isinstance(action, CapAction):
+        return "cap:reset" if action.reset else "cap"
+    if isinstance(action, DemoteAction):
+        return f"demote:{_clean_sidecar_label(action.label, str(action.pid))}"
+    if isinstance(action, PauseAction):
+        return f"pause:{_clean_sidecar_label(action.label, str(action.pid))}"
+    return f"resume:{_clean_sidecar_label(action.label, str(action.pid))}"
+
+
+def action_has_deadline(action: Action, *, platform: str = sys.platform) -> bool:
+    return isinstance(action, CapAction) or (isinstance(action, DemoteAction) and platform == "darwin")
+
+
+def initial_sidecar_payload(
+    *,
+    run_id: str,
+    pid: int,
+    started_at: str,
+    repo: str = SIDECAR_TOOL_NAME,
+    step: str = "poll",
+    completed: int = 0,
+    total: int = 0,
+    deadline_at: str | None = None,
+) -> ProgressSidecarPayload:
+    return ProgressSidecarPayload(
+        run_id=sanitize_run_id(run_id),
+        tool=SIDECAR_TOOL_NAME,
+        repo=_clean_sidecar_label(repo, SIDECAR_TOOL_NAME),
+        step=_clean_sidecar_label(step, "poll"),
+        pid=pid,
+        started_at=started_at,
+        deadline_at=deadline_at,
+        completed=max(0, completed),
+        total=max(0, total),
+        status="running",
+    )
+
+
+def advance_sidecar_payload(
+    payload: ProgressSidecarPayload,
+    *,
+    repo: str,
+    step: str,
+    completed: int,
+    total: int,
+    deadline_at: str | None = None,
+    status: str = "running",
+) -> ProgressSidecarPayload:
+    return replace(
+        payload,
+        repo=_clean_sidecar_label(repo, SIDECAR_TOOL_NAME),
+        step=_clean_sidecar_label(step, payload.step),
+        deadline_at=deadline_at,
+        completed=max(0, completed),
+        total=max(0, total),
+        status=status,
+    )
+
+
+def sidecar_payload_to_dict(payload: ProgressSidecarPayload) -> dict[str, object]:
+    return {
+        "run_id": payload.run_id,
+        "tool": payload.tool,
+        "repo": payload.repo,
+        "step": payload.step,
+        "pid": payload.pid,
+        "started_at": payload.started_at,
+        "deadline_at": payload.deadline_at,
+        "completed": payload.completed,
+        "total": payload.total,
+        "status": payload.status,
+    }
+
+
 # ---- thin shell
 
 
@@ -811,6 +965,58 @@ def default_status_file(env: Mapping[str, str]) -> pathlib.Path:
 def default_runs_dir(env: Mapping[str, str]) -> pathlib.Path:
     state_home = env.get("XDG_STATE_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".local", "state")
     return pathlib.Path(state_home) / "coding-agent-headless"
+
+
+def default_agent_runs_dir(env: Mapping[str, str]) -> pathlib.Path:
+    resolved = resolve_agent_runs_dir(env)
+    if resolved is not None:
+        return resolved
+    return pathlib.Path(os.path.expanduser("~")) / ".local" / "state" / AGENT_RUNS_SUBDIR
+
+
+def _unlink_quietly(path: pathlib.Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
+
+
+def write_sidecar_atomic(path: pathlib.Path, payload: ProgressSidecarPayload) -> bool:
+    """Atomically write a sidecar JSON file via a hidden temp file and `os.replace`."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        encoded = json.dumps(sidecar_payload_to_dict(payload), indent=2) + "\n"
+        handle = tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        )
+    except OSError:
+        return False
+    tmp_path = pathlib.Path(handle.name)
+    try:
+        with handle:
+            handle.write(encoded)
+            handle.flush()
+        os.replace(tmp_path, path)
+        return True
+    except OSError:
+        _unlink_quietly(tmp_path)
+        return False
+
+
+def remove_sidecar(path: pathlib.Path) -> bool:
+    """Remove a sidecar file if present; returns False only on unexpected OSError."""
+    try:
+        path.unlink()
+        return True
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
 
 
 def read_json_mapping(path: pathlib.Path) -> Mapping[str, object] | None:
@@ -938,15 +1144,46 @@ def run_once(
     dry_run: bool,
     step_timeout: float = DEFAULT_STEP_TIMEOUT_SECONDS,
     kill_after: float = DEFAULT_TIMEOUT_KILL_AFTER_SECONDS,
+    on_progress: Callable[[str, str, int, int, str | None], None] | None = None,
+    watch_interval: float | None = None,
+    now_fn: Callable[[], float] = time.time,
 ) -> tuple[StepResult, tuple[dict[str, object], ...]]:
     snapshot = parse_gate_snapshot(read_json_mapping(status_file), default_cpus=os.cpu_count() or 1)
     runs = load_runs(runs_dir)
     result = evaluate_tick(snapshot, runs, state)
-    executed = (
-        tuple({**action_to_dict(action), "dry_run": True} for action in result.actions)
-        if dry_run
-        else tuple(execute_action(action, step_timeout=step_timeout, kill_after=kill_after) for action in result.actions)
-    )
+    if dry_run:
+        executed = tuple({**action_to_dict(action), "dry_run": True} for action in result.actions)
+        return result, executed
+
+    repo = sidecar_repo_label(runs)
+    completed, total = sidecar_progress_counts(runs)
+    if on_progress is not None:
+        on_progress(repo, f"tick:{result.severity}", completed, total, None)
+
+    def _run_one(action: Action) -> dict[str, object]:
+        if on_progress is not None:
+            deadline = (
+                format_rfc3339_utc(now_fn() + step_timeout)
+                if action_has_deadline(action)
+                else None
+            )
+            on_progress(repo, action_step_label(action), completed, total, deadline)
+        return execute_action(action, step_timeout=step_timeout, kill_after=kill_after)
+
+    executed = tuple(_run_one(action) for action in result.actions)
+
+    if on_progress is not None:
+        if result.escalation is not None:
+            on_progress(repo, f"escalate:{result.escalation.code}", completed, total, None)
+        elif watch_interval is not None:
+            on_progress(
+                repo,
+                f"watch:{result.severity}",
+                completed,
+                total,
+                format_rfc3339_utc(now_fn() + watch_interval),
+            )
+
     return result, executed
 
 
@@ -955,6 +1192,37 @@ def main(argv: Sequence[str] | None = None) -> int:
     status_file = args.status_file or default_status_file(os.environ)
     runs_dir = args.runs_dir or default_runs_dir(os.environ)
     initial_state = parse_supervisor_state(read_json_mapping(args.state_file)) if args.state_file else SupervisorState()
+    sleep_seconds = max(0.1, args.interval)
+
+    pid = os.getpid()
+    run_id = make_sidecar_run_id(pid)
+    sidecar_file = None if args.dry_run else sidecar_path(default_agent_runs_dir(os.environ), run_id)
+    base_payload = initial_sidecar_payload(
+        run_id=run_id,
+        pid=pid,
+        started_at=format_rfc3339_utc(time.time()),
+    )
+
+    def emit_progress(
+        repo: str,
+        step_name: str,
+        completed: int,
+        total: int,
+        deadline_at: str | None,
+    ) -> None:
+        if sidecar_file is None:
+            return
+        write_sidecar_atomic(
+            sidecar_file,
+            advance_sidecar_payload(
+                base_payload,
+                repo=repo,
+                step=step_name,
+                completed=completed,
+                total=total,
+                deadline_at=deadline_at,
+            ),
+        )
 
     def step(current_state: SupervisorState) -> tuple[StepResult, int]:
         result, executed = run_once(
@@ -964,6 +1232,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             dry_run=args.dry_run,
             step_timeout=args.step_timeout,
             kill_after=args.timeout_kill_after,
+            on_progress=emit_progress if sidecar_file is not None else None,
+            watch_interval=sleep_seconds if args.watch else None,
         )
         if args.state_file and not args.dry_run:
             write_state_atomic(args.state_file, result.next_state)
@@ -971,20 +1241,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(payload), flush=True)
         return result, (EXIT_ESCALATE if result.escalation is not None else EXIT_OK)
 
-    if not args.watch:
-        _, code = step(initial_state)
-        return code
-
-    current = initial_state
     try:
-        while True:
-            result, code = step(current)
-            if code == EXIT_ESCALATE:
-                return code
-            current = result.next_state
-            time.sleep(max(0.1, args.interval))
-    except KeyboardInterrupt:
-        return EXIT_OK
+        if sidecar_file is not None:
+            write_sidecar_atomic(sidecar_file, base_payload)
+
+        if not args.watch:
+            _, code = step(initial_state)
+            return code
+
+        current = initial_state
+        try:
+            while True:
+                result, code = step(current)
+                if code == EXIT_ESCALATE:
+                    return code
+                current = result.next_state
+                time.sleep(sleep_seconds)
+        except KeyboardInterrupt:
+            return EXIT_OK
+    finally:
+        if sidecar_file is not None:
+            remove_sidecar(sidecar_file)
 
 
 if __name__ == "__main__":

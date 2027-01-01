@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import pathlib
+import re
 import shutil
 import stat
 import subprocess
@@ -16,6 +18,8 @@ import unittest
 import wave_supervisor as ws
 
 SCRIPT = pathlib.Path(ws.__file__).resolve()
+CAPTURE_SIDECAR_GATE = pathlib.Path(__file__).resolve().parent / "fixtures" / "capture_sidecar_gate.py"
+RFC3339_UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$")
 
 
 def nominal_snapshot(*, heavy_slots: int | None = 2, jobserver_tokens: int | None = 4) -> ws.GateSnapshot:
@@ -498,6 +502,420 @@ class WaveSupervisorCliTests(unittest.TestCase):
         self.assertAlmostEqual(snap.swapout_mib_per_s, 24.0)
         self.assertAlmostEqual(snap.swap_headroom_gib, 18.25)
         self.assertAlmostEqual(snap.available_memory_pct, 41.5)
+
+
+class ProgressSidecarCoreTests(unittest.TestCase):
+    def test_resolve_agent_runs_dir_prefers_xdg_and_uses_posix_home_fallback(self) -> None:
+        self.assertEqual(
+            ws.resolve_agent_runs_dir({"XDG_STATE_HOME": "/srv/state", "HOME": "/srv/home/alice"}),
+            pathlib.Path("/srv/state/agent-runs"),
+        )
+        self.assertEqual(
+            ws.resolve_agent_runs_dir({"XDG_STATE_HOME": "   ", "HOME": "/srv/home/alice"}),
+            pathlib.Path("/srv/home/alice/.local/state/agent-runs"),
+        )
+        self.assertEqual(
+            ws.resolve_agent_runs_dir({"HOME": "/srv/home/alice"}),
+            pathlib.Path("/srv/home/alice/.local/state/agent-runs"),
+        )
+        self.assertIsNone(ws.resolve_agent_runs_dir({}))
+
+    def test_sanitize_run_id_and_sidecar_path(self) -> None:
+        self.assertEqual(ws.sanitize_run_id("wave-supervisor-4242"), "wave-supervisor-4242")
+        self.assertEqual(ws.sanitize_run_id("wave/1:foo bar"), "wave-1-foo-bar")
+        self.assertEqual(ws.sanitize_run_id(".hidden"), "hidden")
+        self.assertEqual(ws.sanitize_run_id("."), "run")
+        self.assertEqual(ws.sanitize_run_id(".."), "run")
+        self.assertEqual(ws.sanitize_run_id(""), "run")
+        self.assertEqual(ws.make_sidecar_run_id(4242), "wave-supervisor-4242")
+        self.assertEqual(
+            ws.sidecar_path(pathlib.Path("/srv/state/agent-runs"), "wave/1:a"),
+            pathlib.Path("/srv/state/agent-runs/wave-1-a.json"),
+        )
+
+    def test_format_rfc3339_utc_formats_whole_and_subsecond_timestamps(self) -> None:
+        self.assertEqual(ws.format_rfc3339_utc(1700000000.0), "2023-11-14T22:13:20Z")
+        self.assertEqual(ws.format_rfc3339_utc(1700000000.5), "2023-11-14T22:13:20.500Z")
+
+    def test_sidecar_repo_label_and_progress_counts(self) -> None:
+        self.assertEqual(ws.sidecar_repo_label(()), "wave-supervisor")
+        self.assertEqual(ws.sidecar_progress_counts(()), (0, 0))
+
+        self.assertEqual(ws.sidecar_repo_label(sample_runs()), "wave")
+        self.assertEqual(ws.sidecar_progress_counts(sample_runs()), (1, 4))
+
+        multi = (
+            ws.RunRecord(label="a", job="wave-b", pid=10, state="running", started_ts=1.0),
+            ws.RunRecord(label="b", job="wave-a", pid=11, state="waiting", started_ts=2.0),
+            ws.RunRecord(label="c", job="wave-b", pid=12, state="failed", started_ts=3.0),
+        )
+        self.assertEqual(ws.sidecar_repo_label(multi), "wave-a (+1)")
+        self.assertEqual(ws.sidecar_progress_counts(multi), (1, 3))
+
+    def test_payload_schema_and_immutable_progress_transitions(self) -> None:
+        initial = ws.initial_sidecar_payload(
+            run_id="wave-supervisor-4242",
+            pid=4242,
+            started_at="2026-12-31T17:30:00Z",
+        )
+        initial_dict = ws.sidecar_payload_to_dict(initial)
+        self.assertEqual(
+            initial_dict,
+            {
+                "run_id": "wave-supervisor-4242",
+                "tool": "wave-supervisor",
+                "repo": "wave-supervisor",
+                "step": "poll",
+                "pid": 4242,
+                "started_at": "2026-12-31T17:30:00Z",
+                "deadline_at": None,
+                "completed": 0,
+                "total": 0,
+                "status": "running",
+            },
+        )
+
+        advanced = ws.advance_sidecar_payload(
+            initial,
+            repo="wave-1",
+            step="cap",
+            completed=1,
+            total=3,
+            deadline_at="2026-12-31T17:30:30Z",
+        )
+        self.assertEqual(
+            ws.sidecar_payload_to_dict(advanced),
+            {
+                "run_id": "wave-supervisor-4242",
+                "tool": "wave-supervisor",
+                "repo": "wave-1",
+                "step": "cap",
+                "pid": 4242,
+                "started_at": "2026-12-31T17:30:00Z",
+                "deadline_at": "2026-12-31T17:30:30Z",
+                "completed": 1,
+                "total": 3,
+                "status": "running",
+            },
+        )
+        self.assertEqual(initial.step, "poll")
+        self.assertIsNone(initial.deadline_at)
+
+
+class ProgressSidecarShellTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.status_file = self.tmp / "status.json"
+        self.runs_dir = self.tmp / "runs" / "wave-1"
+        self.runs_dir.mkdir(parents=True)
+        self.state_home = self.tmp / "xdg-state"
+
+        (self.runs_dir / "done.status.json").write_text(
+            json.dumps({"job": "wave-1", "label": "done", "pid": 100, "state": "ok", "started": "2026-01-01T00:00:00Z"}),
+            encoding="utf-8",
+        )
+        (self.runs_dir / "oldest.status.json").write_text(
+            json.dumps({"job": "wave-1", "label": "oldest", "pid": 101, "state": "running", "started": "2026-01-01T00:01:00Z"}),
+            encoding="utf-8",
+        )
+        (self.runs_dir / "newest.status.json").write_text(
+            json.dumps({"job": "wave-1", "label": "newest", "pid": 202, "state": "running", "started": "2026-01-01T00:05:00Z"}),
+            encoding="utf-8",
+        )
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp)
+
+    def _install_capture_gate_bin(self) -> pathlib.Path:
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        target = bin_dir / "resource-gate"
+        shutil.copyfile(CAPTURE_SIDECAR_GATE, target)
+        target.chmod(target.stat().st_mode | stat.S_IXUSR)
+        return bin_dir
+
+    def _assert_agentree_sidecar_schema(
+        self,
+        obj: dict[str, object],
+        *,
+        expected_repo: str,
+        expected_step: str,
+        expected_completed: int,
+        expected_total: int,
+        expect_deadline: bool,
+    ) -> None:
+        self.assertEqual(
+            set(obj.keys()),
+            {"run_id", "tool", "repo", "step", "pid", "started_at", "deadline_at", "completed", "total", "status"},
+        )
+        self.assertEqual(obj["tool"], "wave-supervisor")
+        self.assertEqual(obj["repo"], expected_repo)
+        self.assertEqual(obj["step"], expected_step)
+        self.assertIsInstance(obj["pid"], int)
+        self.assertGreater(obj["pid"], 0)
+        self.assertEqual(obj["run_id"], f"wave-supervisor-{obj['pid']}")
+        self.assertIsInstance(obj["started_at"], str)
+        self.assertRegex(str(obj["started_at"]), RFC3339_UTC_RE)
+        if expect_deadline:
+            self.assertIsInstance(obj["deadline_at"], str)
+            self.assertRegex(str(obj["deadline_at"]), RFC3339_UTC_RE)
+            started_dt = datetime.datetime.fromisoformat(str(obj["started_at"]).replace("Z", "+00:00"))
+            deadline_dt = datetime.datetime.fromisoformat(str(obj["deadline_at"]).replace("Z", "+00:00"))
+            self.assertGreater(deadline_dt, started_dt)
+        else:
+            self.assertIsNone(obj["deadline_at"])
+        self.assertEqual(obj["completed"], expected_completed)
+        self.assertEqual(obj["total"], expected_total)
+        self.assertEqual(obj["status"], "running")
+
+    def test_atomic_write_update_and_remove_leave_no_stray_temp_files(self) -> None:
+        agent_runs = self.state_home / "agent-runs"
+        target = ws.sidecar_path(agent_runs, "wave-supervisor-4242")
+
+        initial = ws.initial_sidecar_payload(
+            run_id="wave-supervisor-4242",
+            pid=4242,
+            started_at="2026-12-31T17:30:00Z",
+            repo="wave-1",
+            step="poll",
+            completed=0,
+            total=3,
+        )
+        self.assertTrue(ws.write_sidecar_atomic(target, initial))
+        self.assertEqual(sorted(p.name for p in agent_runs.iterdir()), ["wave-supervisor-4242.json"])
+        first_doc = json.loads(target.read_text(encoding="utf-8"))
+        self._assert_agentree_sidecar_schema(
+            first_doc,
+            expected_repo="wave-1",
+            expected_step="poll",
+            expected_completed=0,
+            expected_total=3,
+            expect_deadline=False,
+        )
+
+        updated = ws.advance_sidecar_payload(
+            initial,
+            repo="wave-1",
+            step="cap",
+            completed=1,
+            total=3,
+            deadline_at="2026-12-31T17:30:30Z",
+        )
+        self.assertTrue(ws.write_sidecar_atomic(target, updated))
+        self.assertEqual(sorted(p.name for p in agent_runs.iterdir()), ["wave-supervisor-4242.json"])
+        second_doc = json.loads(target.read_text(encoding="utf-8"))
+        self._assert_agentree_sidecar_schema(
+            second_doc,
+            expected_repo="wave-1",
+            expected_step="cap",
+            expected_completed=1,
+            expected_total=3,
+            expect_deadline=True,
+        )
+        self.assertEqual(second_doc["started_at"], first_doc["started_at"])
+
+        self.assertTrue(ws.remove_sidecar(target))
+        self.assertEqual(list(agent_runs.iterdir()), [])
+        self.assertTrue(ws.remove_sidecar(target))
+
+    def test_cli_emits_sidecar_under_xdg_state_home_and_cleans_up_on_exit(self) -> None:
+        self.status_file.write_text(
+            json.dumps({"load_1m": 12.0, "cpu_count": 8, "memory_pressure": 2, "heavy_slots": 2, "jobserver_tokens": 4}),
+            encoding="utf-8",
+        )
+        capture_dir = self.tmp / "captured"
+        bin_dir = self._install_capture_gate_bin()
+        agent_runs = self.state_home / "agent-runs"
+        env = {
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+            "XDG_STATE_HOME": str(self.state_home),
+            "SIDECAR_DIR": str(agent_runs),
+            "CAPTURE_DIR": str(capture_dir),
+        }
+        done = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--status-file",
+                str(self.status_file),
+                "--runs-dir",
+                str(self.runs_dir.parent),
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+
+        entries = (capture_dir / "entries-1.txt").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(entries), 1)
+        self.assertRegex(entries[0], r"^wave-supervisor-\d+\.json$")
+
+        captured = json.loads((capture_dir / "tick-1.json").read_text(encoding="utf-8"))
+        self.assertEqual(entries[0], f"{captured['run_id']}.json")
+        self._assert_agentree_sidecar_schema(
+            captured,
+            expected_repo="wave-1",
+            expected_step="cap",
+            expected_completed=1,
+            expected_total=3,
+            expect_deadline=True,
+        )
+        self.assertEqual(list(agent_runs.iterdir()), [])
+
+    def test_cli_watch_updates_progress_across_ticks_and_cleans_up_on_escalation(self) -> None:
+        self.status_file.write_text(
+            json.dumps({"load_1m": 12.0, "cpu_count": 8, "memory_pressure": 2, "heavy_slots": 2, "jobserver_tokens": 4}),
+            encoding="utf-8",
+        )
+        capture_dir = self.tmp / "watch-captured"
+        bin_dir = self._install_capture_gate_bin()
+        agent_runs = self.state_home / "agent-runs"
+        env = {
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+            "XDG_STATE_HOME": str(self.state_home),
+            "SIDECAR_DIR": str(agent_runs),
+            "CAPTURE_DIR": str(capture_dir),
+            "MUTATE_RUN_ON_TICK1": str(self.runs_dir / "newest.status.json"),
+            "ESCALATE_STATUS_ON_TICK1": str(self.status_file),
+        }
+        done = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--watch",
+                "--interval",
+                "0.1",
+                "--status-file",
+                str(self.status_file),
+                "--runs-dir",
+                str(self.runs_dir.parent),
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        self.assertEqual((done.returncode, done.stderr), (10, ""))
+
+        tick1 = json.loads((capture_dir / "tick-1.json").read_text(encoding="utf-8"))
+        tick2 = json.loads((capture_dir / "tick-2.json").read_text(encoding="utf-8"))
+        self._assert_agentree_sidecar_schema(
+            tick1,
+            expected_repo="wave-1",
+            expected_step="cap",
+            expected_completed=1,
+            expected_total=3,
+            expect_deadline=True,
+        )
+        self._assert_agentree_sidecar_schema(
+            tick2,
+            expected_repo="wave-1",
+            expected_step="cap",
+            expected_completed=2,
+            expected_total=3,
+            expect_deadline=True,
+        )
+        self.assertEqual(tick1["run_id"], tick2["run_id"])
+        self.assertEqual(tick1["started_at"], tick2["started_at"])
+        self.assertEqual(list(agent_runs.iterdir()), [])
+
+    def test_cli_uses_home_fallback_and_survives_unwritable_state_home(self) -> None:
+        self.status_file.write_text(
+            json.dumps({"load_1m": 12.0, "cpu_count": 8, "memory_pressure": 2, "heavy_slots": 2, "jobserver_tokens": 4}),
+            encoding="utf-8",
+        )
+        fake_home = self.tmp / "home"
+        fake_home.mkdir()
+        capture_dir = self.tmp / "home-captured"
+        bin_dir = self._install_capture_gate_bin()
+        fallback_runs_dir = fake_home / ".local" / "state" / "agent-runs"
+        base_env = {k: v for k, v in os.environ.items() if k != "XDG_STATE_HOME"}
+        fallback_env = {
+            **base_env,
+            "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+            "HOME": str(fake_home),
+            "SIDECAR_DIR": str(fallback_runs_dir),
+            "CAPTURE_DIR": str(capture_dir),
+        }
+        done_fallback = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--status-file",
+                str(self.status_file),
+                "--runs-dir",
+                str(self.runs_dir.parent),
+            ],
+            capture_output=True,
+            text=True,
+            env=fallback_env,
+            check=False,
+        )
+        self.assertEqual((done_fallback.returncode, done_fallback.stderr), (0, ""))
+        fallback_doc = json.loads((capture_dir / "tick-1.json").read_text(encoding="utf-8"))
+        self._assert_agentree_sidecar_schema(
+            fallback_doc,
+            expected_repo="wave-1",
+            expected_step="cap",
+            expected_completed=1,
+            expected_total=3,
+            expect_deadline=True,
+        )
+        self.assertEqual(list(fallback_runs_dir.iterdir()), [])
+
+        blocking_file = self.tmp / "not-a-dir"
+        blocking_file.write_text("blocker", encoding="utf-8")
+        unwritable_env = {
+            **base_env,
+            "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+            "HOME": str(fake_home),
+            "XDG_STATE_HOME": str(blocking_file),
+            "SIDECAR_DIR": str(blocking_file / "agent-runs"),
+            "CAPTURE_DIR": str(capture_dir),
+        }
+        done_unwritable = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--status-file",
+                str(self.status_file),
+                "--runs-dir",
+                str(self.runs_dir.parent),
+            ],
+            capture_output=True,
+            text=True,
+            env=unwritable_env,
+            check=False,
+        )
+        self.assertEqual((done_unwritable.returncode, done_unwritable.stderr), (0, ""))
+
+    def test_cli_dry_run_does_not_create_sidecar_directory(self) -> None:
+        self.status_file.write_text(
+            json.dumps({"load_1m": 12.0, "cpu_count": 8, "memory_pressure": 2, "heavy_slots": 2, "jobserver_tokens": 4}),
+            encoding="utf-8",
+        )
+        env = {**os.environ, "XDG_STATE_HOME": str(self.state_home)}
+        done = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--dry-run",
+                "--status-file",
+                str(self.status_file),
+                "--runs-dir",
+                str(self.runs_dir.parent),
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertFalse((self.state_home / "agent-runs").exists())
 
 
 if __name__ == "__main__":
